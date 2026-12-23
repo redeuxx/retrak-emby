@@ -59,7 +59,7 @@ namespace ReTrak.ScheduledTasks
 
         public string Category => "ReTrak";
 
-        public string Description => "Syncs the media in each user's libraries with their ReTrak collection";
+        public string Description => "Syncs the media in each user's libraries with their ReTrak collection. Warning: this also removes movies and episodes from the collection that are not in those libraries, are in an excluded folder, or have no IMDb, TMDB, or TVDB id in Emby, including any added to ReTrak some other way. To keep them, turn off Sync collection for that user in the ReTrak plugin settings first, and leave it off.";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new List<TaskTriggerInfo>();
 
