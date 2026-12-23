@@ -6,7 +6,7 @@ ReTrak for Emby is a plugin for Emby Server that automatically scrobbles media p
 
 - **Real-Time Scrobbles**: Automatically reports play, pause, resume, and stop events from any Emby client to ReTrak.
 - **Watched State Import**: Imports watched states and playback progress from ReTrak into Emby. ReTrak has no endpoint for bulk watched updates, so Emby reports plays through scrobbling only.
-- **Collection Sync**: Syncs your local digital or physical library to your ReTrak collection.
+- **Collection Sync**: Syncs your local digital or physical library to your ReTrak collection. Emby reports a deleted show, season, or folder as a single item, so run the **Sync library to retrak.tv** scheduled task to remove everything that was in it. Movies or episodes are left alone while the library has none at all, in case it is only unavailable.
 
 ## Setup Guide
 

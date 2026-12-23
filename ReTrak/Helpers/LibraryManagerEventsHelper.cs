@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -6,284 +6,142 @@ using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
-using MediaBrowser.Model.Entities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
 using ReTrak.Api;
 using ReTrak.Model;
 
 namespace ReTrak.Helpers
 {
-    internal class LibraryManagerEventsHelper
+    /// <summary>
+    /// Collects library changes and sends them to ReTrak once the library has been quiet for a while.
+    /// </summary>
+    internal sealed class LibraryManagerEventsHelper : IDisposable
     {
-        private readonly List<LibraryEvent> _queuedEvents;
-        private Timer _queueTimer;
+        private static readonly TimeSpan _quietPeriod = TimeSpan.FromSeconds(20);
+
+        private readonly object _lock = new object();
+        private readonly Timer _timer;
         private readonly ILogger _logger;
         private readonly ReTrakApi _retrakApi;
+        private readonly IUserManager _userManager;
+        private Dictionary<Guid, LibraryEvent> _queuedEvents = new Dictionary<Guid, LibraryEvent>();
 
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="logger"></param>
-        /// <param name="retrakApi"></param>
-        public LibraryManagerEventsHelper(ILogger logger, ReTrakApi retrakApi)
+        public LibraryManagerEventsHelper(ILogger logger, ReTrakApi retrakApi, IUserManager userManager)
         {
-            _queuedEvents = new List<LibraryEvent>();
             _logger = logger;
             _retrakApi = retrakApi;
+            _userManager = userManager;
+            _timer = new Timer(OnTimerCallback, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
         /// <summary>
-        /// 
+        /// Queues a change. The last change of an item wins.
         /// </summary>
-        /// <param name="item"></param>
-        /// <param name="eventType"></param>
-        public void QueueItem(BaseItem item, EventType eventType)
+        public void QueueItem(BaseItem item, BaseItem parent, EventType eventType)
         {
-            if (item == null)
-                throw new ArgumentNullException("item");
-
-            if (_queueTimer == null)
+            lock (_lock)
             {
-                _queueTimer = new Timer(OnQueueTimerCallback, null, TimeSpan.FromMilliseconds(20000),
-                    Timeout.InfiniteTimeSpan);
+                _queuedEvents[item.Id] = new LibraryEvent { Item = item, Parent = parent, EventType = eventType };
+                _timer.Change(_quietPeriod, Timeout.InfiniteTimeSpan);
             }
-            else
-            {
-                _queueTimer.Change(TimeSpan.FromMilliseconds(20000), Timeout.InfiniteTimeSpan);
-            }
-
-            var users = Plugin.Instance.PluginConfiguration.ReTrakUsers;
-
-            if (users == null || users.Length == 0) return;
-
-            // we need to process the video for each user
-            foreach (var user in users.Where(x => _retrakApi.CanSync(item, x)))
-            {
-                // we have a match, this user is watching the folder the video is in. Add to queue and they
-                // will be processed when the next timer elapsed event fires.
-                var libraryEvent = new LibraryEvent { Item = item, ReTrakUser = user, EventType = eventType };
-                _queuedEvents.Add(libraryEvent);
-            }
-
         }
 
-        /// <summary>
-        /// 
-        /// </summary>
-        private async void OnQueueTimerCallback(object state)
+        public void Dispose()
+        {
+            _timer.Dispose();
+        }
+
+        private async void OnTimerCallback(object state)
         {
             try
             {
-                await OnQueueTimerCallbackInternal().ConfigureAwait(false);
+                await SendQueuedEvents().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.ErrorException("Error in OnQueueTimerCallbackInternal", ex);
+                _logger.ErrorException("Error sending library changes to ReTrak", ex);
             }
         }
 
-        private async Task OnQueueTimerCallbackInternal()
+        private async Task SendQueuedEvents()
         {
-            _logger.Info("Timer elapsed - Processing queued items");
-
-            if (!_queuedEvents.Any())
+            List<LibraryEvent> events;
+            lock (_lock)
             {
-                _logger.Info("No events... Stopping queue timer");
-                // This may need to go
-                return;
-            }
-            var queue = _queuedEvents.ToList();
-            _queuedEvents.Clear();
-            foreach (var retrakUser in Plugin.Instance.PluginConfiguration.ReTrakUsers)
-            {
-                var queuedMovieDeletes = queue.Where(ev =>
-                    new Guid(ev.ReTrakUser.LinkedMbUserId).Equals(new Guid(retrakUser.LinkedMbUserId)) &&
-                    ev.Item is Movie &&
-                    ev.EventType == EventType.Remove).ToList();
-
-                if (queuedMovieDeletes.Any())
-                {
-                    _logger.Info(queuedMovieDeletes.Count + " Movie Deletes to Process");
-                    await ProcessQueuedMovieEvents(queuedMovieDeletes, retrakUser, EventType.Remove, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    _logger.Info("No Movie Deletes to Process");
-                }
-
-                var queuedMovieAdds = queue.Where(ev =>
-                    new Guid(ev.ReTrakUser.LinkedMbUserId).Equals(new Guid(retrakUser.LinkedMbUserId)) &&
-                    ev.Item is Movie &&
-                    ev.EventType == EventType.Add).ToList();
-
-                if (queuedMovieAdds.Any())
-                {
-                    _logger.Info(queuedMovieAdds.Count + " Movie Adds to Process");
-                    await ProcessQueuedMovieEvents(queuedMovieAdds, retrakUser, EventType.Add, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    _logger.Info("No Movie Adds to Process");
-                }
-
-                var queuedEpisodeDeletes = queue.Where(ev =>
-                    new Guid(ev.ReTrakUser.LinkedMbUserId).Equals(new Guid(retrakUser.LinkedMbUserId)) &&
-                    ev.Item is Episode &&
-                    ev.EventType == EventType.Remove).ToList();
-
-                if (queuedEpisodeDeletes.Any())
-                {
-                    _logger.Info(queuedEpisodeDeletes.Count + " Episode Deletes to Process");
-                    await ProcessQueuedEpisodeEvents(queuedEpisodeDeletes, retrakUser, EventType.Remove, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    _logger.Info("No Episode Deletes to Process");
-                }
-
-                var queuedEpisodeAdds = queue.Where(ev =>
-                    new Guid(ev.ReTrakUser.LinkedMbUserId).Equals(new Guid(retrakUser.LinkedMbUserId)) &&
-                    ev.Item is Episode &&
-                    ev.EventType == EventType.Add).ToList();
-
-                if (queuedEpisodeAdds.Any())
-                {
-                    _logger.Info(queuedEpisodeAdds.Count + " Episode Adds to Process");
-                    await ProcessQueuedEpisodeEvents(queuedEpisodeAdds, retrakUser, EventType.Add, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    _logger.Info("No Episode Adds to Process");
-                }
-
-                var queuedShowDeletes = queue.Where(ev =>
-                    new Guid(ev.ReTrakUser.LinkedMbUserId).Equals(new Guid(retrakUser.LinkedMbUserId)) &&
-                    ev.Item is Series &&
-                    ev.EventType == EventType.Remove).ToList();
-
-                if (queuedShowDeletes.Any())
-                {
-                    _logger.Info(queuedMovieDeletes.Count + " Series Deletes to Process");
-                    await ProcessQueuedShowEvents(queuedShowDeletes, retrakUser, EventType.Remove, CancellationToken.None).ConfigureAwait(false);
-                }
-                else
-                {
-                    _logger.Info("No Series Deletes to Process");
-                }
+                events = _queuedEvents.Values.ToList();
+                _queuedEvents = new Dictionary<Guid, LibraryEvent>();
             }
 
-            // Everything is processed. Reset the event list.
-            _queuedEvents.Clear();
-        }
+            foreach (var user in _userManager.Users)
+            {
+                var retrakUser = UserHelper.GetReTrakUser(user);
+                if (retrakUser == null || !retrakUser.SyncCollection)
+                {
+                    continue;
+                }
 
-        private async Task ProcessQueuedShowEvents(IEnumerable<LibraryEvent> events, ReTrakUser retrakUser, EventType eventType, CancellationToken cancellationToken)
-        {
-            var shows = events.Select(lev => (Series)lev.Item)
-                .Where(lev => !string.IsNullOrEmpty(lev.Name) && !string.IsNullOrEmpty(lev.GetProviderId(MetadataProviders.Tvdb)))
-                .ToList();
-            try
-            {
-                // Should probably not be awaiting this, but it's unlikely a user will be deleting more than one or two shows at a time
-                foreach (var show in shows)
-                    await _retrakApi.SendLibraryUpdateAsync(show, retrakUser, cancellationToken, eventType).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.ErrorException("Exception handled processing queued series events", ex);
+                var items = events
+                    .Where(e => _retrakApi.CanSync(e.Item, retrakUser) && IsVisible(e, user))
+                    .ToLookup(e => e.EventType, e => e.Item);
+
+                // Removals go first, so that a replaced file ends up collected
+                foreach (var eventType in new[] { EventType.Remove, EventType.Add })
+                {
+                    var movies = items[eventType].OfType<Movie>().ToList();
+                    await Send(movies.Count, "movies", eventType, user, () => _retrakApi.SendLibraryUpdateAsync(movies, retrakUser, CancellationToken.None, eventType)).ConfigureAwait(false);
+
+                    var episodes = items[eventType].OfType<Episode>().ToList();
+                    await Send(episodes.Count, "episodes", eventType, user, () => _retrakApi.SendLibraryUpdateAsync(episodes, retrakUser, CancellationToken.None, eventType)).ConfigureAwait(false);
+                }
+
+                foreach (var show in items[EventType.Remove].OfType<Series>())
+                {
+                    await Send(1, "shows", EventType.Remove, user, () => _retrakApi.SendLibraryUpdateAsync(show, retrakUser, CancellationToken.None, EventType.Remove)).ConfigureAwait(false);
+                }
             }
         }
 
         /// <summary>
-        /// 
+        /// Checks that a user may know about an item. A removed item is in no library anymore, so its parent decides.
         /// </summary>
-        /// <param name="events"></param>
-        /// <param name="retrakUser"></param>
-        /// <param name="eventType"></param>
-        /// <returns></returns>
-        private async Task ProcessQueuedMovieEvents(IEnumerable<LibraryEvent> events, ReTrakUser retrakUser, EventType eventType, CancellationToken cancellationToken)
+        private static bool IsVisible(LibraryEvent libraryEvent, User user)
         {
-            var movies = events.Select(lev => (Movie)lev.Item)
-                .Where(lev => !string.IsNullOrEmpty(lev.Name) && !string.IsNullOrEmpty(lev.GetProviderId(MetadataProviders.Imdb)))
-                .ToList();
-            try
-            {
-                await _retrakApi.SendLibraryUpdateAsync(movies, retrakUser, cancellationToken, eventType).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.ErrorException("Exception handled processing queued movie events", ex);
-            }
-
+            var item = libraryEvent.EventType == EventType.Remove ? libraryEvent.Parent : libraryEvent.Item;
+            return item == null || item.IsVisibleStandalone(user);
         }
 
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="events"></param>
-        /// <param name="retrakUser"></param>
-        /// <param name="eventType"></param>
-        /// <returns></returns>
-        private async Task ProcessQueuedEpisodeEvents(IEnumerable<LibraryEvent> events, ReTrakUser retrakUser, EventType eventType, CancellationToken cancellationToken)
+        private async Task Send(int count, string type, EventType eventType, User user, Func<Task> send)
         {
-            var episodes = events.Select(lev => (Episode)lev.Item)
-                .Where(lev => lev.Series != null && (!string.IsNullOrEmpty(lev.Series.Name) && !string.IsNullOrEmpty(lev.Series.GetProviderId(MetadataProviders.Tvdb))))
-                .OrderBy(i => i.Series.Id)
-                .ToList();
-
-            // Can't progress further without episodes
-            if (!episodes.Any())
+            if (count == 0)
             {
-                _logger.Info("episodes count is 0");
-
                 return;
             }
 
-            var payload = new List<Episode>();
-            var currentSeriesId = episodes[0].Series.Id;
-
-            foreach (var ep in episodes)
+            _logger.Info("Sending library changes of user {0} to ReTrak: {1} {2} ({3})", user.Name, count, type, eventType);
+            try
             {
-                if (!currentSeriesId.Equals(ep.Series.Id))
-                {
-                    // We're starting a new series. Time to send the current one to retrak.tv
-                    await _retrakApi.SendLibraryUpdateAsync(payload, retrakUser, cancellationToken, eventType);
-
-                    currentSeriesId = ep.Series.Id;
-                    payload.Clear();
-                }
-
-                payload.Add(ep);
+                await send().ConfigureAwait(false);
             }
-
-            if (payload.Any())
+            catch (Exception ex)
             {
-                try
-                {
-                    await _retrakApi.SendLibraryUpdateAsync(payload, retrakUser, cancellationToken, eventType);
-                }
-                catch (Exception ex)
-                {
-                    _logger.ErrorException("Exception handled processing queued episode events", ex);
-                }
+                _logger.ErrorException("Error sending library changes of user {0} to ReTrak", ex, user.Name);
             }
         }
     }
 
-    #region internal helper types
-
     internal class LibraryEvent
     {
         public BaseItem Item { get; set; }
-        public ReTrakUser ReTrakUser { get; set; }
+
+        public BaseItem Parent { get; set; }
+
         public EventType EventType { get; set; }
     }
 
     public enum EventType
     {
         Add,
-        Remove,
-        Update
+        Remove
     }
-
-    #endregion
 }

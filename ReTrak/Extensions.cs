@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -8,14 +9,12 @@ using ReTrak.Api.DataContracts.Users.Collection;
 
 namespace ReTrak
 {
-    using ReTrak.Helpers;
-
     public static class Extensions
     {
         public static int? ConvertToInt(this string input)
         {
             int result;
-            if (int.TryParse(input, out result))
+            if (int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
             {
                 return result;
             }
@@ -33,7 +32,7 @@ namespace ReTrak
         public static string GetCodecRepresetation(this MediaStream audioStream)
         {
             var audio = audioStream != null && !string.IsNullOrEmpty(audioStream.Codec)
-                ? audioStream.Codec.ToLower().Replace(" ", "_")
+                ? audioStream.Codec.ToLowerInvariant().Replace(" ", "_")
                 : null;
             switch (audio)
             {
@@ -46,9 +45,12 @@ namespace ReTrak
                     return ReTrakAudio.dts_ma.ToString();
                 case "ac3":
                     return ReTrakAudio.dolby_digital.ToString();
+                case "eac3":
+                    return ReTrakAudio.dolby_digital_plus.ToString();
                 case "aac":
                     return ReTrakAudio.aac.ToString();
                 case "mp2":
+                case "mp3":
                     return ReTrakAudio.mp3.ToString();
                 case "pcm":
                     return ReTrakAudio.lpcm.ToString();
@@ -111,13 +113,28 @@ namespace ReTrak
         
         public static string ToISO8601(this DateTimeOffset dt)
         {
-            return dt.ToString("yyyy-MM-ddTHH:mm:ssZ");
+            return dt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         }
 
 
         public static int GetSeasonNumber(this Episode episode)
         {
-            return (episode.ParentIndexNumber != 0 ? episode.ParentIndexNumber ?? 1 : episode.ParentIndexNumber).Value;
+            return episode.ParentIndexNumber ?? 1;
+        }
+
+        /// <summary>
+        /// Gets the numbers of the episodes in a file, which can hold more than one.
+        /// </summary>
+        public static IEnumerable<int> GetEpisodeNumbers(this Episode episode)
+        {
+            return GetEpisodeNumbers(episode.IndexNumber, episode.IndexNumberEnd);
+        }
+
+        internal static IEnumerable<int> GetEpisodeNumbers(int? first, int? last)
+        {
+            return first.HasValue
+                ? Enumerable.Range(first.Value, Math.Max(last ?? first.Value, first.Value) - first.Value + 1)
+                : Enumerable.Empty<int>();
         }
 
         public static string GetAudioChannels(this MediaStream audioStream)
@@ -148,31 +165,12 @@ namespace ReTrak
             }
         }
 
-        public static IList<IEnumerable<T>> ToChunks<T>(this IEnumerable<T> enumerable, int chunkSize)
+        public static IEnumerable<List<T>> ToChunks<T>(this List<T> items, int chunkSize)
         {
-            var itemsReturned = 0;
-            var list = enumerable.ToList(); // Prevent multiple execution of IEnumerable.
-            var count = list.Count;
-            var chunks = new List<IEnumerable<T>>();
-            while (itemsReturned < count)
+            for (var start = 0; start < items.Count; start += chunkSize)
             {
-                chunks.Add(list.Take(chunkSize).ToList());
-                list = list.Skip(chunkSize).ToList();
-                itemsReturned += chunkSize;
+                yield return items.GetRange(start, Math.Min(chunkSize, items.Count - start));
             }
-            return chunks;
-        }
-
-        public static ISplittableProgress<double> Split(this IProgress<double> parent, int parts)
-        {
-            var current = parent.ToSplittableProgress();
-            return current.Split(parts);
-        }
-
-        public static ISplittableProgress<double> ToSplittableProgress(this IProgress<double> progress)
-        {
-            var splittable = new SplittableProgress(progress.Report);
-            return splittable;
         }
 
         public enum ReTrakAudio

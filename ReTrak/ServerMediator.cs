@@ -1,4 +1,8 @@
-﻿using MediaBrowser.Model.IO;
+using System;
+using System.Collections.Concurrent;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
@@ -8,57 +12,43 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Serialization;
-using System;
-using System.Linq;
 using ReTrak.Api;
 using ReTrak.Helpers;
 using ReTrak.Model;
-using System.Collections.Generic;
-using System.Threading;
 
 namespace ReTrak
 {
     /// <summary>
-    /// All communication between the server and the plugins server instance should occur in this class.
+    /// Listens to playback and library events of the server and passes them on to ReTrak.
     /// </summary>
     public class ServerMediator : IServerEntryPoint
     {
+        // ReTrak records a play when an item is stopped at or beyond this point
+        private const float WatchedThreshold = 80f;
+
+        // How long progress reports of a stopped item count as late rather than as a new playback
+        private static readonly TimeSpan _stoppedGracePeriod = TimeSpan.FromSeconds(15);
+
         private readonly ISessionManager _sessionManager;
         private readonly ILibraryManager _libraryManager;
         private readonly ILogger _logger;
-        private ReTrakApi _retrakApi;
-        private LibraryManagerEventsHelper _libraryManagerEventsHelper;
-        private readonly Dictionary<Guid, PlaybackState> _playbackState = new Dictionary<Guid, PlaybackState>();
+        private readonly ReTrakApi _retrakApi;
+        private readonly LibraryManagerEventsHelper _libraryManagerEventsHelper;
+        private readonly ConcurrentDictionary<(Guid UserId, Guid ItemId), PlaybackState> _playbackState = new ConcurrentDictionary<(Guid UserId, Guid ItemId), PlaybackState>();
 
-        public static ServerMediator Instance { get; private set; }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="jsonSerializer"></param>
-        /// <param name="sessionManager"> </param>
-        /// <param name="libraryManager"> </param>
-        /// <param name="logger"></param>
-        /// <param name="httpClient"></param>
-        /// <param name="appHost"></param>
-        /// <param name="fileSystem"></param>
-        public ServerMediator(IJsonSerializer jsonSerializer, ISessionManager sessionManager, ILibraryManager libraryManager, ILogManager logger, IHttpClient httpClient, IServerApplicationHost appHost, IFileSystem fileSystem)
+        public ServerMediator(IJsonSerializer jsonSerializer, ISessionManager sessionManager, ILibraryManager libraryManager, IUserManager userManager, ILogManager logger, IHttpClient httpClient, IServerApplicationHost appHost, IFileSystem fileSystem)
         {
-            Instance = this;
             _sessionManager = sessionManager;
             _libraryManager = libraryManager;
             _logger = logger.GetLogger("ReTrak");
 
             _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, fileSystem);
-            _libraryManagerEventsHelper = new LibraryManagerEventsHelper(_logger, _retrakApi);
-
+            _libraryManagerEventsHelper = new LibraryManagerEventsHelper(_logger, _retrakApi, userManager);
         }
 
-        /// <summary>
-        /// 
-        /// </summary>
         public void Run()
         {
             _sessionManager.PlaybackStart += KernelPlaybackStart;
@@ -68,298 +58,6 @@ namespace ReTrak
             _libraryManager.ItemRemoved += LibraryManagerItemRemoved;
         }
 
-
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        void LibraryManagerItemRemoved(object sender, ItemChangeEventArgs e)
-        {
-            if (!(e.Item is Movie) && !(e.Item is Episode) && !(e.Item is Series)) return;
-            if (e.Item.LocationType == LocationType.Virtual) return;
-            _libraryManagerEventsHelper.QueueItem(e.Item, EventType.Remove);
-        }
-
-
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        void LibraryManagerItemAdded(object sender, ItemChangeEventArgs e)
-        {
-            // Don't do anything if it's not a supported media type
-            if (!(e.Item is Movie) && !(e.Item is Episode) && !(e.Item is Series)) return;
-            if (e.Item.LocationType == LocationType.Virtual) return;
-            _libraryManagerEventsHelper.QueueItem(e.Item, EventType.Add);
-        }
-
-
-
-        /// <summary>
-        /// Let ReTrak.tv know the user has started to watch something
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void KernelPlaybackStart(object sender, PlaybackProgressEventArgs e)
-        {
-            try
-            {
-                _logger.Info("Playback Started");
-
-                if (e.Users == null || !e.Users.Any() || e.Item == null)
-                {
-                    _logger.Error("Event details incomplete. Cannot process current media");
-                    return;
-                }
-
-                // Since Emby is user profile friendly, I'm going to need to do a user lookup every time something starts
-                var user = e.Users.FirstOrDefault();
-                var retrakUser = UserHelper.GetReTrakUser(user);
-
-                if (retrakUser == null)
-                {
-                    _logger.Info("Could not match user with any stored credentials");
-                    return;
-                }
-
-                if (!_retrakApi.CanSync(e.Item, retrakUser))
-                {
-                    return;
-                }
-
-                _logger.Debug(retrakUser.LinkedMbUserId + " appears to be monitoring " + e.Item.Path);
-
-                var video = e.Item as Video;
-                var playbackPositionTicks = e.PlaybackPositionTicks ?? 0L;
-                var progressPercent = video.RunTimeTicks.HasValue && video.RunTimeTicks != 0 ?
-                    (float)playbackPositionTicks / video.RunTimeTicks.Value * 100.0f : 0.0f;
-
-                try
-                {
-                    if (video is Movie)
-                    {
-                        _logger.Debug("Send movie status update");
-                        await
-                            _retrakApi.SendMovieStatusUpdateAsync(video as Movie, MediaStatus.Watching, retrakUser, progressPercent, CancellationToken.None).
-                                      ConfigureAwait(false);
-                    }
-                    else if (video is Episode)
-                    {
-                        _logger.Debug("Send episode status update");
-                        await
-                            _retrakApi.SendEpisodeStatusUpdateAsync(video as Episode, MediaStatus.Watching, retrakUser, progressPercent, CancellationToken.None).
-                                      ConfigureAwait(false);
-                    }
-
-                    _playbackState[user.Id] = new PlaybackState
-                    {
-                        IsPaused = false,
-                        PlaybackPositionTicks = playbackPositionTicks,
-                        PlaybackTime = DateTime.UtcNow
-                    };
-                }
-                catch (Exception ex)
-                {
-                    _logger.ErrorException("Exception handled sending status update", ex);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.ErrorException("Error sending watching status update", ex, null);
-            }
-        }
-
-        /// <summary>
-        /// Media playback has progressed or been paused/resumed.
-        /// Let ReTrak know when the user pauses or resumes.
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void KernelPlaybackProgress(object sender, PlaybackProgressEventArgs e)
-        {
-            if (e.Users == null || !e.Users.Any() || e.Item == null)
-            {
-                _logger.Error("Event details incomplete. Cannot process current media");
-                return;
-            }
-
-            if (!(e.Item is Movie) && !(e.Item is Episode))
-            {
-                return;
-            }
-
-            var user = e.Users.FirstOrDefault();
-            var retrakUser = UserHelper.GetReTrakUser(user);
-
-            if (retrakUser == null)
-            {
-                return;
-            }
-
-            if (!_retrakApi.CanSync(e.Item, retrakUser))
-            {
-                return;
-            }
-
-            PlaybackState state;
-            if (!_playbackState.TryGetValue(user.Id, out state))
-            {
-                state = new PlaybackState();
-            }
-
-            var video = e.Item as Video;
-            var playbackPositionTicks = e.PlaybackPositionTicks ?? 0L;
-            var realTimeDifferenceInSeconds = Math.Round((DateTime.UtcNow - state.PlaybackTime).TotalSeconds);
-            var tickDifferenceInSeconds = Math.Round(TimeSpan.FromTicks(playbackPositionTicks - state.PlaybackPositionTicks).TotalSeconds);
-            var progressPercent = video.RunTimeTicks.HasValue && video.RunTimeTicks != 0
-                ? (float)playbackPositionTicks / video.RunTimeTicks.Value * 100.0f
-                : 0.0f;
-
-            try
-            {
-                if (!_playbackState.TryGetValue(user.Id, out state))
-                {
-                    _logger.Warn("Received playback progress but initial state was never set - sending start now for user " + user.Name);
-                    _playbackState[user.Id] = new PlaybackState
-                    {
-                        IsPaused = false,
-                        PlaybackPositionTicks = playbackPositionTicks,
-                        PlaybackTime = DateTime.UtcNow
-                    };
-
-                    if (video is Movie)
-                    {
-                        await _retrakApi.SendMovieStatusUpdateAsync(
-                            video as Movie, MediaStatus.Watching, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                    }
-                    else if (video is Episode)
-                    {
-                        await _retrakApi.SendEpisodeStatusUpdateAsync(
-                            video as Episode, MediaStatus.Watching, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                    }
-
-                    return;
-                }
-
-                state.PlaybackPositionTicks = playbackPositionTicks;
-                state.PlaybackTime = DateTime.UtcNow;
-
-                var playbackSkipped = tickDifferenceInSeconds < -10 || tickDifferenceInSeconds > realTimeDifferenceInSeconds + 10;
-                if (e.IsPaused == state.IsPaused && !playbackSkipped)
-                {
-                    return;
-                }
-
-                state.IsPaused = e.IsPaused;
-                var status = state.IsPaused ? MediaStatus.Paused : MediaStatus.Watching;
-                _logger.Debug("Send " + video.GetType().Name + " playback status (" + status + ") update for user " + user.Name);
-
-                if (video is Movie)
-                {
-                    await _retrakApi.SendMovieStatusUpdateAsync(
-                        video as Movie, status, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                }
-                else if (video is Episode)
-                {
-                    await _retrakApi.SendEpisodeStatusUpdateAsync(
-                        video as Episode, status, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.ErrorException("Error sending playback progress update", ex, null);
-            }
-        }
-
-        /// <summary>
-        /// Media playback has stopped. Depending on playback progress, let ReTrak.tv know the user has
-        /// completed watching the item.
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void KernelPlaybackStopped(object sender, PlaybackStopEventArgs e)
-        {
-            if (e.Users == null || !e.Users.Any() || e.Item == null)
-            {
-                _logger.Error("Event details incomplete. Cannot process current media");
-                return;
-            }
-
-            try
-            {
-                _logger.Info("Playback Stopped");
-                var user = e.Users.FirstOrDefault();
-                var retrakUser = UserHelper.GetReTrakUser(user);
-
-                if (retrakUser == null)
-                {
-                    _logger.Error("Could not match retrak user");
-                    return;
-                }
-
-                if (!_retrakApi.CanSync(e.Item, retrakUser))
-                {
-                    return;
-                }
-
-                var video = e.Item as Video;
-
-                if (e.PlayedToCompletion)
-                {
-                    _logger.Info("Item is played. Scrobble");
-
-                    try
-                    {
-                        if (video is Movie)
-                        {
-                            await
-                                _retrakApi.SendMovieStatusUpdateAsync(video as Movie, MediaStatus.Stop, retrakUser, 100, CancellationToken.None).
-                                    ConfigureAwait(false);
-                        }
-                        else if (video is Episode)
-                        {
-                            await
-                                _retrakApi.SendEpisodeStatusUpdateAsync(video as Episode, MediaStatus.Stop, retrakUser, 100, CancellationToken.None)
-                                    .ConfigureAwait(false);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.ErrorException("Exception handled sending status update", ex);
-                    }
-
-                }
-                else
-                {
-                    var progressPercent = video.RunTimeTicks.HasValue && video.RunTimeTicks != 0 ?
-                    (float)(e.PlaybackPositionTicks ?? 0) / video.RunTimeTicks.Value * 100.0f : 0.0f;
-                    _logger.Info("Item Not fully played. Tell retrak.tv we are no longer watching but don't scrobble");
-
-                    if (video is Movie)
-                    {
-                        await _retrakApi.SendMovieStatusUpdateAsync(video as Movie, MediaStatus.Paused, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await _retrakApi.SendEpisodeStatusUpdateAsync(video as Episode, MediaStatus.Paused, retrakUser, progressPercent, CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-
-                _playbackState.Remove(user.Id);
-            }
-            catch (Exception ex)
-            {
-                _logger.ErrorException("Error sending scrobble", ex, null);
-            }
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
         public void Dispose()
         {
             _sessionManager.PlaybackStart -= KernelPlaybackStart;
@@ -367,8 +65,136 @@ namespace ReTrak
             _sessionManager.PlaybackStopped -= KernelPlaybackStopped;
             _libraryManager.ItemAdded -= LibraryManagerItemAdded;
             _libraryManager.ItemRemoved -= LibraryManagerItemRemoved;
-            _retrakApi = null;
-            _libraryManagerEventsHelper = null;
+            _libraryManagerEventsHelper.Dispose();
+        }
+
+        private void LibraryManagerItemRemoved(object sender, ItemChangeEventArgs e) => QueueLibraryChange(e, EventType.Remove);
+
+        private void LibraryManagerItemAdded(object sender, ItemChangeEventArgs e) => QueueLibraryChange(e, EventType.Add);
+
+        private void QueueLibraryChange(ItemChangeEventArgs e, EventType eventType)
+        {
+            var item = e.Item;
+            if ((item is Movie || item is Episode || item is Series) && item.LocationType != LocationType.Virtual)
+            {
+                _libraryManagerEventsHelper.QueueItem(item, e.Parent, eventType);
+            }
+        }
+
+        private async void KernelPlaybackStart(object sender, PlaybackProgressEventArgs e)
+            => await HandlePlaybackEvent(e, (video, user, retrakUser) => OnPlaybackStart(video, user, retrakUser, e)).ConfigureAwait(false);
+
+        private async void KernelPlaybackProgress(object sender, PlaybackProgressEventArgs e)
+            => await HandlePlaybackEvent(e, (video, user, retrakUser) => OnPlaybackProgress(video, user, retrakUser, e)).ConfigureAwait(false);
+
+        private async void KernelPlaybackStopped(object sender, PlaybackStopEventArgs e)
+            => await HandlePlaybackEvent(e, (video, user, retrakUser) => OnPlaybackStopped(video, user, retrakUser, e)).ConfigureAwait(false);
+
+        /// <summary>
+        /// Runs a handler for every user of a playback event who has a ReTrak account.
+        /// Never throws, as the callers are async void and an escaping exception would take the server down.
+        /// </summary>
+        private async Task HandlePlaybackEvent(PlaybackProgressEventArgs e, Func<Video, User, ReTrakUser, Task> handler)
+        {
+            if (e.Users == null || !(e.Item is Video video) || !(video is Movie || video is Episode))
+            {
+                return;
+            }
+
+            // Not one after the other, so that the state of a user doesn't wait for the request of another
+            await Task.WhenAll(e.Users.ToArray().Select(async user =>
+            {
+                try
+                {
+                    var retrakUser = UserHelper.GetReTrakUser(user);
+                    if (retrakUser != null && _retrakApi.CanSync(video, retrakUser))
+                    {
+                        await handler(video, user, retrakUser).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.ErrorException("Error sending playback status of user {0} to ReTrak", ex, user?.Name);
+                }
+            })).ConfigureAwait(false);
+        }
+
+        private Task OnPlaybackStart(Video video, User user, ReTrakUser retrakUser, PlaybackProgressEventArgs e)
+        {
+            RemoveStoppedStates();
+
+            // Set before sending, as progress is reported while the request is still running
+            _playbackState[(user.Id, video.Id)] = new PlaybackState
+            {
+                IsPaused = e.IsPaused,
+                PlaybackPositionTicks = e.PlaybackPositionTicks ?? 0L
+            };
+
+            return SendStatusUpdate(video, e.IsPaused ? MediaStatus.Paused : MediaStatus.Watching, retrakUser, GetProgressPercent(video.RunTimeTicks, e.PlaybackPositionTicks));
+        }
+
+        private Task OnPlaybackProgress(Video video, User user, ReTrakUser retrakUser, PlaybackProgressEventArgs e)
+        {
+            if (!_playbackState.TryGetValue((user.Id, video.Id), out var state) || state.IsStopped)
+            {
+                // A late report must not start the item again after it was stopped
+                return state != null && DateTime.UtcNow - state.PlaybackTime < _stoppedGracePeriod
+                    ? Task.CompletedTask
+                    : OnPlaybackStart(video, user, retrakUser, e);
+            }
+
+            var now = DateTime.UtcNow;
+            var playbackPositionTicks = e.PlaybackPositionTicks ?? 0L;
+            var elapsedSeconds = (now - state.PlaybackTime).TotalSeconds;
+            var playedSeconds = TimeSpan.FromTicks(playbackPositionTicks - state.PlaybackPositionTicks).TotalSeconds;
+            var playbackSkipped = playedSeconds < -10 || playedSeconds > elapsedSeconds + 10;
+            var pauseChanged = e.IsPaused != state.IsPaused;
+
+            state.PlaybackPositionTicks = playbackPositionTicks;
+            state.PlaybackTime = now;
+            state.IsPaused = e.IsPaused;
+
+            return pauseChanged || playbackSkipped
+                ? SendStatusUpdate(video, e.IsPaused ? MediaStatus.Paused : MediaStatus.Watching, retrakUser, GetProgressPercent(video.RunTimeTicks, playbackPositionTicks))
+                : Task.CompletedTask;
+        }
+
+        private Task OnPlaybackStopped(Video video, User user, ReTrakUser retrakUser, PlaybackStopEventArgs e)
+        {
+            // Set before sending, so that late progress reports are recognized
+            _playbackState[(user.Id, video.Id)] = new PlaybackState { IsStopped = true };
+
+            var progressPercent = e.PlayedToCompletion ? 100f : GetProgressPercent(video.RunTimeTicks, e.PlaybackPositionTicks);
+            return SendStatusUpdate(video, progressPercent >= WatchedThreshold ? MediaStatus.Stop : MediaStatus.Paused, retrakUser, progressPercent);
+        }
+
+        private void RemoveStoppedStates()
+        {
+            foreach (var entry in _playbackState)
+            {
+                if (entry.Value.IsStopped && DateTime.UtcNow - entry.Value.PlaybackTime >= _stoppedGracePeriod)
+                {
+                    _playbackState.TryRemove(entry.Key, out _);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the progress within the 0 to 100 range that ReTrak accepts.
+        /// </summary>
+        internal static float GetProgressPercent(long? runTimeTicks, long? positionTicks)
+        {
+            return runTimeTicks > 0
+                ? Math.Min(100f, Math.Max(0f, (float)(positionTicks ?? 0L) / runTimeTicks.Value * 100f))
+                : 0f;
+        }
+
+        private Task SendStatusUpdate(Video video, MediaStatus status, ReTrakUser retrakUser, float progressPercent)
+        {
+            _logger.Debug("Sending playback status {0} ({1}%) of {2} to ReTrak", status, progressPercent, video.Name);
+            return video is Movie movie
+                ? _retrakApi.SendMovieStatusUpdateAsync(movie, status, retrakUser, progressPercent, CancellationToken.None)
+                : _retrakApi.SendEpisodeStatusUpdateAsync((Episode)video, status, retrakUser, progressPercent, CancellationToken.None);
         }
     }
 }

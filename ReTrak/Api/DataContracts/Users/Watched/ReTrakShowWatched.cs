@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 using ReTrak.Api.DataContracts.BaseModel;
 
@@ -28,6 +28,8 @@ namespace ReTrak.Api.DataContracts.Users.Watched
                 public int number { get; set; }
 
                 public int plays { get; set; }
+
+                public string last_watched_at { get; set; }
             }
         }
     }
