@@ -7,20 +7,6 @@ define([
 ], function (loading) {
   "use strict";
 
-  Array.prototype.remove = function () {
-    var what,
-      a = arguments,
-      L = a.length,
-      ax;
-    while (L && this.length) {
-      what = a[--L];
-      while ((ax = this.indexOf(what)) !== -1) {
-        this.splice(ax, 1);
-      }
-    }
-    return this;
-  };
-
   var pluginUniqueId = "4e2945d8-c6df-4613-bc75-c54d193d58ef";
 
   function loadConfiguration(userId, form) {
@@ -87,31 +73,34 @@ define([
       ? virtualFolders
       : (virtualFolders && virtualFolders.Items) || [];
 
-    var html = folders.reduce(function (acc, virtualFolder) {
-      acc.push(getFolderHtml(currentUserConfig, virtualFolder));
-      return acc;
-    }, []);
-    retrakLocationElem.innerHTML = html.join("");
-    
-    if (typeof $ !== 'undefined' && $.fn && $.fn.trigger) {
-      $(retrakLocationElem).trigger("create");
-    }
+    // Built as elements, since folder paths can contain quotes and markup
+    retrakLocationElem.textContent = "";
+    folders.forEach(function (virtualFolder) {
+      (virtualFolder.Locations || []).forEach(function (location) {
+        retrakLocationElem.appendChild(createFolderElement(currentUserConfig, location));
+      });
+    });
   }
 
-  function getFolderHtml(currentUserConfig, virtualFolder) {
-    return (virtualFolder.Locations || []).map(function (location) {
-      var isChecked = currentUserConfig.LocationsExcluded.filter(function (
-        current
-      ) {
-        return current && current.toLowerCase() === location.toLowerCase();
-      }).length;
-      var checkedAttribute = isChecked ? 'checked="checked"' : "";
-      return (
-        '<label class="emby-checkbox-label"><input is="emby-checkbox" class="chkReTrakLocation"' +
-        ' type="checkbox" data-mini="true" name="retrak_location"' +
-        ' value="' + location + '" ' + checkedAttribute + " /><span>" + location + "</span></label>"
-      );
-    }).join("");
+  function createFolderElement(currentUserConfig, location) {
+    var input = document.createElement("input", { is: "emby-checkbox" });
+    input.setAttribute("is", "emby-checkbox");
+    input.type = "checkbox";
+    input.className = "chkReTrakLocation";
+    input.name = "retrak_location";
+    input.value = location;
+    input.checked = currentUserConfig.LocationsExcluded.some(function (current) {
+      return current && current.toLowerCase() === location.toLowerCase();
+    });
+
+    var text = document.createElement("span");
+    text.textContent = location;
+
+    var label = document.createElement("label");
+    label.className = "emby-checkbox-label";
+    label.appendChild(input);
+    label.appendChild(text);
+    return label;
   }
 
   function onSubmit(ev) {
@@ -121,7 +110,7 @@ define([
     var form = ev.currentTarget;
     var currentUserId = form.elements.selectUser.value;
     var locationsExcluded = Array.from(
-      document.getElementsByName("retrak_location")
+      form.querySelectorAll(".chkReTrakLocation")
     )
       .filter(function (checkbox) {
         return checkbox.checked;
@@ -149,10 +138,10 @@ define([
       currentUserConfig.ExtraLogging = form.elements.chkExtraLogging.checked;
       currentUserConfig.ExportMediaInfo =
         form.elements.chkExportMediaInfo.checked;
-      currentUserConfig.AccessToken = form.elements.txtAccessToken.value;
+      currentUserConfig.AccessToken = form.elements.txtAccessToken.value.trim();
       currentUserConfig.LinkedMbUserId = currentUserId;
       currentUserConfig.LocationsExcluded = locationsExcluded;
-      config.ReTrakUrl = form.elements.txtReTrakUrl.value;
+      config.ReTrakUrl = form.elements.txtReTrakUrl.value.trim();
 
       ApiClient.updatePluginConfiguration(pluginUniqueId, config).then(
         function (result) {

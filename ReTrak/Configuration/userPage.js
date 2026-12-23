@@ -6,41 +6,25 @@ define([
 ], function (loading) {
   "use strict";
 
-  var pluginUniqueId = "4e2945d8-c6df-4613-bc75-c54d193d58ef";
-
-  function getCurrentUserId() {
-    // ApiClient.getCurrentUserId() gives the logged-in user's ID
-    return ApiClient.getCurrentUserId();
+  // Only covers the signed-in user, unlike the plugin configuration, which is limited to administrators
+  function settingsUrl() {
+    return ApiClient.getUrl("ReTrak/Settings");
   }
 
-  function loadUserConfiguration(userId, form) {
-    ApiClient.getPluginConfiguration(pluginUniqueId).then(function (config) {
-      config = config || {};
-      var currentUserConfig = (config.ReTrakUsers || []).filter(function (u) {
-        return u.LinkedMbUserId == userId;
-      })[0];
-
-      if (!currentUserConfig) {
-        currentUserConfig = {
-          AccessToken: "",
-          SkipUnwatchedImportFromReTrak: true,
-          SyncCollection: true,
-          ExtraLogging: false,
-          ExportMediaInfo: false,
-        };
-      }
-
-      var formElements = form.elements;
-      formElements.txtUserAccessToken.value = currentUserConfig.AccessToken || "";
-      formElements.chkUserSkipUnwatchedImportFromReTrak.checked = currentUserConfig.SkipUnwatchedImportFromReTrak;
-      formElements.chkUserSyncCollection.checked = currentUserConfig.SyncCollection;
-      formElements.chkUserExtraLogging.checked = currentUserConfig.ExtraLogging;
-      formElements.chkUserExportMediaInfo.checked = currentUserConfig.ExportMediaInfo;
-
+  function loadSettings(form) {
+    loading.show();
+    ApiClient.getJSON(settingsUrl()).then(function (settings) {
+      var elements = form.elements;
+      elements.txtUserAccessToken.value = settings.AccessToken || "";
+      elements.chkUserSkipUnwatchedImportFromReTrak.checked = settings.SkipUnwatchedImportFromReTrak;
+      elements.chkUserSyncCollection.checked = settings.SyncCollection;
+      elements.chkUserExtraLogging.checked = settings.ExtraLogging;
+      elements.chkUserExportMediaInfo.checked = settings.ExportMediaInfo;
       loading.hide();
     }).catch(function (err) {
-      console.error("Error loading user configuration:", err);
+      console.error("Error loading ReTrak settings:", err);
       loading.hide();
+      Dashboard.alert("Your ReTrak settings could not be loaded.");
     });
   }
 
@@ -48,40 +32,25 @@ define([
     ev.preventDefault();
     loading.show();
 
-    var form = ev.currentTarget;
-    var userId = getCurrentUserId();
-
-    ApiClient.getPluginConfiguration(pluginUniqueId).then(function (config) {
-      config = config || {};
-      config.ReTrakUsers = config.ReTrakUsers || [];
-
-      var currentUserConfig = config.ReTrakUsers.filter(function (u) {
-        return u.LinkedMbUserId == userId;
-      })[0];
-
-      if (!currentUserConfig) {
-        currentUserConfig = { LinkedMbUserId: userId };
-        config.ReTrakUsers.push(currentUserConfig);
-      }
-
-      currentUserConfig.AccessToken = form.elements.txtUserAccessToken.value;
-      currentUserConfig.SkipUnwatchedImportFromReTrak = form.elements.chkUserSkipUnwatchedImportFromReTrak.checked;
-      currentUserConfig.SyncCollection = form.elements.chkUserSyncCollection.checked;
-      currentUserConfig.ExtraLogging = form.elements.chkUserExtraLogging.checked;
-      currentUserConfig.ExportMediaInfo = form.elements.chkUserExportMediaInfo.checked;
-      currentUserConfig.LinkedMbUserId = userId;
-
-      ApiClient.updatePluginConfiguration(pluginUniqueId, config).then(function (result) {
-        Dashboard.processPluginConfigurationUpdateResult(result);
-        Dashboard.alert("Settings saved.");
-        loading.hide();
-      }).catch(function (err) {
-        console.error("Error updating user configuration:", err);
-        loading.hide();
-      });
-    }).catch(function (err) {
-      console.error("Error loading user configuration for save:", err);
+    var elements = ev.currentTarget.elements;
+    ApiClient.ajax({
+      type: "POST",
+      url: settingsUrl(),
+      contentType: "application/json",
+      data: JSON.stringify({
+        AccessToken: elements.txtUserAccessToken.value,
+        SkipUnwatchedImportFromReTrak: elements.chkUserSkipUnwatchedImportFromReTrak.checked,
+        SyncCollection: elements.chkUserSyncCollection.checked,
+        ExtraLogging: elements.chkUserExtraLogging.checked,
+        ExportMediaInfo: elements.chkUserExportMediaInfo.checked,
+      }),
+    }).then(function () {
       loading.hide();
+      Dashboard.alert("Settings saved.");
+    }).catch(function (err) {
+      console.error("Error saving ReTrak settings:", err);
+      loading.hide();
+      Dashboard.alert("Your ReTrak settings could not be saved. Check the API key.");
     });
 
     return false;
@@ -90,11 +59,8 @@ define([
   return function init(view) {
     var form = view.querySelector("#retrakUserConfigurationForm");
     form.addEventListener("submit", onSubmit);
-
     view.addEventListener("viewshow", function () {
-      loading.show();
-      var userId = getCurrentUserId();
-      loadUserConfiguration(userId, form);
+      loadSettings(form);
     });
   };
 });

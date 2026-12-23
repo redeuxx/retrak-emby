@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using MediaBrowser.Controller.Entities;
 using ReTrak.Model;
@@ -7,37 +7,25 @@ namespace ReTrak.Helpers
 {
     internal static class UserHelper
     {
+        /// <summary>
+        /// Gets the settings of a user who has an API key, or null.
+        /// </summary>
         public static ReTrakUser GetReTrakUser(User user)
         {
-            return GetReTrakUser(user.Id);
+            var retrakUser = FindUser(user.Id);
+            return string.IsNullOrWhiteSpace(retrakUser?.AccessToken) ? null : retrakUser;
         }
 
-        public static ReTrakUser GetReTrakUser(Guid userGuid)
+        /// <summary>
+        /// Gets the settings of a user, with or without an API key, or null.
+        /// </summary>
+        public static ReTrakUser FindUser(Guid userId)
         {
-            if (Plugin.Instance.PluginConfiguration.ReTrakUsers == null)
-            {
-                return null;
-            }
-
-            return Plugin.Instance.PluginConfiguration.ReTrakUsers.FirstOrDefault(tUser =>
-            {
-                if (string.IsNullOrWhiteSpace(tUser.LinkedMbUserId))
-                {
-                    return false;
-                }
-                if (string.IsNullOrWhiteSpace(tUser.AccessToken))
-                {
-                    return false;
-                }
-
-                Guid retrakUserGuid;
-                if (Guid.TryParse(tUser.LinkedMbUserId, out retrakUserGuid) && retrakUserGuid.Equals(userGuid))
-                {
-                    return true;
-                }
-
-                return false;
-            });
+            // An entry with an API key wins, in case a user was saved twice
+            return Plugin.Instance.PluginConfiguration.ReTrakUsers?
+                .Where(user => Guid.TryParse(user.LinkedMbUserId, out var linkedId) && linkedId == userId)
+                .OrderBy(user => string.IsNullOrWhiteSpace(user.AccessToken))
+                .FirstOrDefault();
         }
     }
 }
