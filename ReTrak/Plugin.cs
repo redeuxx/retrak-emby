@@ -38,6 +38,20 @@ namespace ReTrak
 
         public IEnumerable<PluginPageInfo> GetPages()
         {
+            var userPage = new PluginPageInfo
+            {
+                Name = "retrakuser",
+                DisplayName = "ReTrak",
+                EmbeddedResourcePath = GetType().Namespace + ".Configuration.userPage.html",
+                EnableInMainMenu = true,
+                MenuSection = "user",
+                MenuIcon = "live_tv"
+            };
+
+            // Lists the page in the settings menu of each user. Emby 4.8 added this property, so the SDK
+            // the plugin is built against doesn't have it.
+            typeof(PluginPageInfo).GetProperty("EnableInUserMenu")?.SetValue(userPage, true);
+
             return new[]
             {
                 // Admin plugin configuration page
@@ -51,16 +65,7 @@ namespace ReTrak
                     Name = "retrakjs",
                     EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.js"
                 },
-                // Per-user preferences page (appears in user preferences sidebar)
-                new PluginPageInfo
-                {
-                    Name = "retrakuser",
-                    DisplayName = "ReTrak",
-                    EmbeddedResourcePath = GetType().Namespace + ".Configuration.userPage.html",
-                    EnableInMainMenu = true,
-                    MenuSection = "user",
-                    MenuIcon = "live_tv"
-                },
+                userPage,
                 new PluginPageInfo
                 {
                     Name = "retrakuserjs",

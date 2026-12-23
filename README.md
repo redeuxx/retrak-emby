@@ -37,12 +37,10 @@ This produces a `retrak-emby.dll` file in the build output directory (`ReTrak/bi
 
 ### 4. Per-User Configuration (Non-Admin Settings)
 
-Because Emby's core server binaries hardcode the sidebar navigation list, the ReTrak link does not appear directly under the user preferences sidebar. However, standard users can easily configure their own ReTrak settings and API keys.
+Users can enter their own ReTrak API key and sync options, without administrator rights: open the settings in the Emby web app and select **ReTrak** under their preferences.
 
-Instruct your users to log in to Emby and navigate directly to this URL in their browser (replace `<your-emby-server>` with your actual server domain or IP address):
+On Emby versions before 4.8 the page is not listed there. Users can open it directly instead (replace `<your-emby-server>` with your actual server domain or IP address):
 
 ```text
 http://<your-emby-server>/web/index.html#!/configurationpage?name=retrakuser
 ```
-
-This direct link will open the ReTrak user settings interface, where they can configure their personal API keys and sync options independently.
