@@ -57,7 +57,7 @@ namespace ReTrak.ScheduledTasks
             _userDataManager = userDataManager;
             _libraryManager = libraryManager;
             _logger = logger.GetLogger("ReTrak");
-            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, userDataManager, fileSystem);
+            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, fileSystem);
         }
 
         /// <summary>

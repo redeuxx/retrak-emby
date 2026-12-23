@@ -36,7 +36,6 @@ define([
         currentUserConfig = {
           AccessToken: "",
           SkipUnwatchedImportFromReTrak: true,
-          PostWatchedHistory: true,
           SyncCollection: true,
           ExtraLogging: false,
           ExportMediaInfo: false,
@@ -50,8 +49,6 @@ define([
       formElements.txtAccessToken.value = currentUserConfig.AccessToken || "";
       formElements.chkSkipUnwatchedImportFromReTrak.checked =
         currentUserConfig.SkipUnwatchedImportFromReTrak;
-      formElements.chkPostWatchedHistory.checked =
-        currentUserConfig.PostWatchedHistory;
       formElements.chkSyncCollection.checked = currentUserConfig.SyncCollection;
       formElements.chkExtraLogging.checked = currentUserConfig.ExtraLogging;
       formElements.chkExportMediaInfo.checked =
@@ -147,8 +144,6 @@ define([
 
       currentUserConfig.SkipUnwatchedImportFromReTrak =
         form.elements.chkSkipUnwatchedImportFromReTrak.checked;
-      currentUserConfig.PostWatchedHistory =
-        form.elements.chkPostWatchedHistory.checked;
       currentUserConfig.SyncCollection =
         form.elements.chkSyncCollection.checked;
       currentUserConfig.ExtraLogging = form.elements.chkExtraLogging.checked;

@@ -1,11 +1,11 @@
 # ReTrak for Emby
 
-ReTrak for Emby is a plugin for Emby Server that automatically scrobbles media playback progress and synchronizes watched history and collections with your ReTrak profile.
+ReTrak for Emby is a plugin for Emby Server that automatically scrobbles media playback progress to your ReTrak profile, imports watched states from it, and keeps your ReTrak collection in sync.
 
 ## Features
 
 - **Real-Time Scrobbles**: Automatically reports play, pause, resume, and stop events from any Emby client to ReTrak.
-- **Library Synchronization**: Syncs movie and show watched history states between Emby and ReTrak.
+- **Watched State Import**: Imports watched states and playback progress from ReTrak into Emby. ReTrak has no endpoint for bulk watched updates, so Emby reports plays through scrobbling only.
 - **Collection Sync**: Syncs your local digital or physical library to your ReTrak collection.
 
 ## Setup Guide
@@ -33,7 +33,7 @@ This produces a `retrak-emby.dll` file in the build output directory (`ReTrak/bi
 1. Open the Emby Server Dashboard.
 2. Navigate to **Plugins** in the left sidebar and select the **ReTrak** plugin.
 3. Enter your ReTrak server URL (defaults to `https://retrak.tv`).
-4. Click **Authenticate** to link your user profile.
+4. Select an Emby user, enter their ReTrak API key, and click **Save**.
 
 ### 4. Per-User Configuration (Non-Admin Settings)
 

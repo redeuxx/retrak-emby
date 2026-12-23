@@ -30,7 +30,7 @@ namespace ReTrak
         }
 
         public override string Description
-            => "Watch, rate and discover media using ReTrak. The htpc just got more social";
+            => "Scrobbles playback to ReTrak, imports watched states, and syncs your collection";
 
         public static Plugin Instance { get; private set; }
 

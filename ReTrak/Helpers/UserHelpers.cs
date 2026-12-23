@@ -12,11 +12,6 @@ namespace ReTrak.Helpers
             return GetReTrakUser(user.Id);
         }
 
-        public static ReTrakUser GetReTrakUser(string userId)
-        {
-            return GetReTrakUser(new Guid(userId));
-        }
-
         public static ReTrakUser GetReTrakUser(Guid userGuid)
         {
             if (Plugin.Instance.PluginConfiguration.ReTrakUsers == null)
@@ -30,7 +25,7 @@ namespace ReTrak.Helpers
                 {
                     return false;
                 }
-                if (string.IsNullOrWhiteSpace(tUser.AccessToken) && string.IsNullOrWhiteSpace(tUser.RefreshToken) && string.IsNullOrWhiteSpace(tUser.PIN))
+                if (string.IsNullOrWhiteSpace(tUser.AccessToken))
                 {
                     return false;
                 }

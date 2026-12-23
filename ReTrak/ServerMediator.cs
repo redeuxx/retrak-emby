@@ -29,10 +29,7 @@ namespace ReTrak
         private readonly ILibraryManager _libraryManager;
         private readonly ILogger _logger;
         private ReTrakApi _retrakApi;
-        private ReTrakUriService _service;
         private LibraryManagerEventsHelper _libraryManagerEventsHelper;
-        private readonly UserDataManagerEventsHelper _userDataManagerEventsHelper;
-        private IUserDataManager _userDataManager;
         private readonly Dictionary<Guid, PlaybackState> _playbackState = new Dictionary<Guid, PlaybackState>();
 
         public static ServerMediator Instance { get; private set; }
@@ -42,61 +39,28 @@ namespace ReTrak
         /// </summary>
         /// <param name="jsonSerializer"></param>
         /// <param name="sessionManager"> </param>
-        /// <param name="userDataManager"></param>
         /// <param name="libraryManager"> </param>
         /// <param name="logger"></param>
         /// <param name="httpClient"></param>
         /// <param name="appHost"></param>
         /// <param name="fileSystem"></param>
-        public ServerMediator(IJsonSerializer jsonSerializer, ISessionManager sessionManager, IUserDataManager userDataManager, ILibraryManager libraryManager, ILogManager logger, IHttpClient httpClient, IServerApplicationHost appHost, IFileSystem fileSystem)
+        public ServerMediator(IJsonSerializer jsonSerializer, ISessionManager sessionManager, ILibraryManager libraryManager, ILogManager logger, IHttpClient httpClient, IServerApplicationHost appHost, IFileSystem fileSystem)
         {
             Instance = this;
             _sessionManager = sessionManager;
             _libraryManager = libraryManager;
-            _userDataManager = userDataManager;
             _logger = logger.GetLogger("ReTrak");
 
-            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, userDataManager, fileSystem);
-            _service = new ReTrakUriService(_retrakApi, _logger, _libraryManager);
+            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, fileSystem);
             _libraryManagerEventsHelper = new LibraryManagerEventsHelper(_logger, _retrakApi);
-            _userDataManagerEventsHelper = new UserDataManagerEventsHelper(_logger, _retrakApi);
 
         }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        void _userDataManager_UserDataSaved(object sender, UserDataSaveEventArgs e)
-        {
-            // ignore change events for any reason other than manually toggling played.
-            if (e.SaveReason != UserDataSaveReason.TogglePlayed) return;
-
-            var baseItem = e.Item as BaseItem;
-
-            if (baseItem != null)
-            {
-                // determine if user has retrak credentials
-                var retrakUser = UserHelper.GetReTrakUser(e.User);
-
-                // Can't progress
-                if (retrakUser == null || !_retrakApi.CanSync(baseItem, retrakUser))
-                    return;
-
-                // We have a user and the item is in a retrak monitored location. 
-                _userDataManagerEventsHelper.ProcessUserDataSaveEventArgs(e, retrakUser, CancellationToken.None);
-            }
-        }
-
-
 
         /// <summary>
         /// 
         /// </summary>
         public void Run()
         {
-            _userDataManager.UserDataSaved += _userDataManager_UserDataSaved;
             _sessionManager.PlaybackStart += KernelPlaybackStart;
             _sessionManager.PlaybackProgress += KernelPlaybackProgress;
             _sessionManager.PlaybackStopped += KernelPlaybackStopped;
@@ -398,13 +362,11 @@ namespace ReTrak
         /// </summary>
         public void Dispose()
         {
-            _userDataManager.UserDataSaved -= _userDataManager_UserDataSaved;
             _sessionManager.PlaybackStart -= KernelPlaybackStart;
             _sessionManager.PlaybackProgress -= KernelPlaybackProgress;
             _sessionManager.PlaybackStopped -= KernelPlaybackStopped;
             _libraryManager.ItemAdded -= LibraryManagerItemAdded;
             _libraryManager.ItemRemoved -= LibraryManagerItemRemoved;
-            _service = null;
             _retrakApi = null;
             _libraryManagerEventsHelper = null;
         }

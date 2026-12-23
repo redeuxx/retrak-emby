@@ -27,7 +27,7 @@ namespace ReTrak.ScheduledTasks
 
     /// <summary>
     /// Task that will Sync each users local library with their respective retrak.tv profiles. This task will only include 
-    /// titles, watched states will be synced in other tasks.
+    /// titles, watched states are imported by <see cref="SyncFromReTrakTask"/>.
     /// </summary>
     public class SyncLibraryTask : IScheduledTask
     {
@@ -40,15 +40,12 @@ namespace ReTrak.ScheduledTasks
 
         private readonly ReTrakApi _retrakApi;
 
-        private readonly IUserDataManager _userDataManager;
-
         private readonly ILibraryManager _libraryManager;
 
         public SyncLibraryTask(
             ILogManager logger,
             IJsonSerializer jsonSerializer,
             IUserManager userManager,
-            IUserDataManager userDataManager,
             IHttpClient httpClient,
             IServerApplicationHost appHost,
             IFileSystem fileSystem,
@@ -56,10 +53,9 @@ namespace ReTrak.ScheduledTasks
         {
             _jsonSerializer = jsonSerializer;
             _userManager = userManager;
-            _userDataManager = userDataManager;
             _libraryManager = libraryManager;
             _logger = logger.GetLogger("ReTrak");
-            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, userDataManager, fileSystem);
+            _retrakApi = new ReTrakApi(jsonSerializer, _logger, httpClient, appHost, fileSystem);
         }
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
@@ -121,7 +117,7 @@ namespace ReTrak.ScheduledTasks
         }
 
         /// <summary>
-        /// Sync watched and collected status of <see cref="Movie"/>s with retrak.
+        /// Sync collected status of <see cref="Movie"/>s with retrak.
         /// </summary>
         private async Task SyncMovies(
             User user,
@@ -129,11 +125,6 @@ namespace ReTrak.ScheduledTasks
             ISplittableProgress<double> progress,
             CancellationToken cancellationToken)
         {
-            /*
-             * In order to sync watched status to retrak.tv we need to know what's been watched on ReTrak already. This
-             * will stop us from endlessly incrementing the watched values on the site.
-             */
-            var retrakWatchedMovies = await _retrakApi.SendGetAllWatchedMoviesRequest(retrakUser, cancellationToken).ConfigureAwait(false);
             var retrakCollectedMovies = await _retrakApi.SendGetAllCollectedMoviesRequest(retrakUser, cancellationToken).ConfigureAwait(false);
             var libraryMovies =
                 _libraryManager.GetItemList(
@@ -150,15 +141,12 @@ namespace ReTrak.ScheduledTasks
                     .ToList();
             var collectedMovies = new List<Movie>();
             var uncollectedMovies = new List<ReTrakMovieCollected>();
-            var playedMovies = new List<Movie>();
-            var unplayedMovies = new List<Movie>();
 
             var decisionProgress = progress.Split(4).Split(libraryMovies.Count);
             foreach (var child in libraryMovies)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var libraryMovie = child as Movie;
-                var userData = _userDataManager.GetUserData(user, child);
 
                 // if movie is not collected, or (export media info setting is enabled and every collected matching movie has different metadata), collect it
                 var collectedMathingMovies = Match.FindMatches(libraryMovie, retrakCollectedMovies).ToList();
@@ -168,42 +156,6 @@ namespace ReTrak.ScheduledTasks
                             collectedMovie => collectedMovie.MetadataIsDifferent(libraryMovie))))
                 {
                     collectedMovies.Add(libraryMovie);
-                }
-
-                var movieWatched = Match.FindMatch(libraryMovie, retrakWatchedMovies);
-
-                // if the movie has been played locally and is unplayed on retrak.tv then add it to the list
-                if (userData.Played)
-                {
-                    if (movieWatched == null)
-                    {
-                        if (retrakUser.PostWatchedHistory)
-                        {
-                            playedMovies.Add(libraryMovie);
-                        }
-                        else if (!retrakUser.SkipUnwatchedImportFromReTrak)
-                        {
-                            if (userData.Played)
-                            {
-                                userData.Played = false;
-
-                                _userDataManager.SaveUserData(
-                                    user.InternalId,
-                                    libraryMovie,
-                                    userData,
-                                    UserDataSaveReason.Import,
-                                    cancellationToken);
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    // If the show has not been played locally but is played on retrak.tv then add it to the unplayed list
-                    if (movieWatched != null)
-                    {
-                        unplayedMovies.Add(libraryMovie);
-                    }
                 }
 
                 decisionProgress.Report(100);
@@ -226,11 +178,6 @@ namespace ReTrak.ScheduledTasks
                 // send movies to mark uncollected
                 await SendMovieCollectionRemoves(retrakUser, uncollectedMovies, progress.Split(4), cancellationToken).ConfigureAwait(false);
             }
-            // send movies to mark watched
-            await SendMoviePlaystateUpdates(true, retrakUser, playedMovies, progress.Split(4), cancellationToken).ConfigureAwait(false);
-
-            // send movies to mark unwatched
-            await SendMoviePlaystateUpdates(false, retrakUser, unplayedMovies, progress.Split(4), cancellationToken).ConfigureAwait(false);
         }
 
         private async Task SendMovieCollectionRemoves(
@@ -310,39 +257,8 @@ namespace ReTrak.ScheduledTasks
             }
         }
 
-        private async Task SendMoviePlaystateUpdates(
-            bool seen,
-            ReTrakUser retrakUser,
-            List<Movie> playedMovies,
-            ISplittableProgress<double> progress,
-            CancellationToken cancellationToken)
-        {
-            _logger.Info("Movies to set " + (seen ? string.Empty : "un") + "watched: " + playedMovies.Count);
-            if (playedMovies.Count > 0)
-            {
-                try
-                {
-                    var dataContracts =
-                        await _retrakApi.SendMoviePlaystateUpdates(playedMovies, retrakUser, false, seen, cancellationToken).ConfigureAwait(false);
-                    if (dataContracts != null)
-                    {
-                        foreach (var retrakSyncResponse in dataContracts)
-                        {
-                            LogReTrakResponseDataContract(retrakSyncResponse);
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    _logger.ErrorException("Error updating movie play states", e);
-                }
-
-                progress.Report(100);
-            }
-        }
-
         /// <summary>
-        /// Sync watched and collected status of <see cref="Movie"/>s with retrak.
+        /// Sync collected status of <see cref="Episode"/>s with retrak.
         /// </summary>
         private async Task SyncShows(
             User user,
@@ -350,7 +266,6 @@ namespace ReTrak.ScheduledTasks
             ISplittableProgress<double> progress,
             CancellationToken cancellationToken)
         {
-            var retrakWatchedShows = await _retrakApi.SendGetWatchedShowsRequest(retrakUser, cancellationToken).ConfigureAwait(false);
             var retrakCollectedShows = await _retrakApi.SendGetCollectedShowsRequest(retrakUser, cancellationToken).ConfigureAwait(false);
             var episodeItems =
                 _libraryManager.GetItemList(
@@ -379,56 +294,12 @@ namespace ReTrak.ScheduledTasks
 
             var collectedEpisodes = new List<Episode>();
             var uncollectedShows = new List<Api.DataContracts.Sync.Collection.ReTrakShowCollected>();
-            var playedEpisodes = new List<Episode>();
-            var unplayedEpisodes = new List<Episode>();
-
 
             var decisionProgress = progress.Split(4).Split(episodeItems.Count);
             foreach (var child in episodeItems)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var episode = child as Episode;
-                var userData = _userDataManager.GetUserData(user, episode);
-                var isPlayedReTrakTv = false;
-                var retrakWatchedShow = Match.FindMatch(episode.Series, retrakWatchedShows);
-
-                if (retrakWatchedShow?.seasons != null && retrakWatchedShow.seasons.Count > 0)
-                {
-                    isPlayedReTrakTv =
-                        retrakWatchedShow.seasons.Any(
-                            season =>
-                                season.number == episode.GetSeasonNumber() && season.episodes != null
-                                && season.episodes.Any(te => te.number == episode.IndexNumber && te.plays > 0));
-                }
-
-                // if the show has been played locally and is unplayed on retrak.tv then add it to the list
-                if (userData != null && userData.Played && !isPlayedReTrakTv)
-                {
-                    if (retrakUser.PostWatchedHistory)
-                    {
-                        playedEpisodes.Add(episode);
-                    }
-                    else if (!retrakUser.SkipUnwatchedImportFromReTrak)
-                    {
-                        if (userData.Played)
-                        {
-                            userData.Played = false;
-
-                            _userDataManager.SaveUserData(
-                                user.InternalId,
-                                episode,
-                                userData,
-                                UserDataSaveReason.Import,
-                                cancellationToken);
-                        }
-                    }
-                }
-                else if (userData != null && !userData.Played && isPlayedReTrakTv)
-                {
-                    // If the show has not been played locally but is played on retrak.tv then add it to the unplayed list
-                    unplayedEpisodes.Add(episode);
-                }
-
                 var retrakCollectedShow = Match.FindMatch(episode.Series, retrakCollectedShows);
                 if (retrakCollectedShow?.seasons == null
                     || retrakCollectedShow.seasons.All(x => x.number != episode.ParentIndexNumber)
@@ -498,41 +369,6 @@ namespace ReTrak.ScheduledTasks
 
                 await SendEpisodeCollectionRemovals(retrakUser, uncollectedShows, progress.Split(5), cancellationToken)
                     .ConfigureAwait(false);
-            }
-
-            await SendEpisodePlaystateUpdates(true, retrakUser, playedEpisodes, progress.Split(4), cancellationToken).ConfigureAwait(false);
-
-            await SendEpisodePlaystateUpdates(false, retrakUser, unplayedEpisodes, progress.Split(4), cancellationToken).ConfigureAwait(false);
-        }
-
-        private async Task SendEpisodePlaystateUpdates(
-            bool seen,
-            ReTrakUser retrakUser,
-            List<Episode> playedEpisodes,
-            ISplittableProgress<double> progress,
-            CancellationToken cancellationToken)
-        {
-            _logger.Info("Episodes to set " + (seen ? string.Empty : "un") + "watched: " + playedEpisodes.Count);
-            if (playedEpisodes.Count > 0)
-            {
-                try
-                {
-                    var dataContracts =
-                        await _retrakApi.SendEpisodePlaystateUpdates(playedEpisodes, retrakUser, false, seen, cancellationToken).ConfigureAwait(false);
-                    if (dataContracts != null)
-                    {
-                        foreach (var con in dataContracts)
-                        {
-                            LogReTrakResponseDataContract(con);
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    _logger.ErrorException("Error updating episode play states", e);
-                }
-
-                progress.Report(100);
             }
         }
 

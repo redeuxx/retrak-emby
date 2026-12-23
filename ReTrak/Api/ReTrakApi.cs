@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using MediaBrowser.Common.Net;
@@ -10,15 +9,11 @@ using MediaBrowser.Controller.Entities.TV;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Serialization;
-using ReTrak.Api.DataContracts;
 using ReTrak.Api.DataContracts.BaseModel;
 using ReTrak.Api.DataContracts.Scrobble;
 using ReTrak.Api.DataContracts.Sync;
-using ReTrak.Api.DataContracts.Sync.Ratings;
-using ReTrak.Api.DataContracts.Sync.Watched;
 using ReTrak.Helpers;
 using ReTrak.Model;
 using MediaBrowser.Model.Entities;
@@ -38,15 +33,13 @@ namespace ReTrak.Api
         private readonly ILogger _logger;
         private readonly IHttpClient _httpClient;
         private readonly IServerApplicationHost _appHost;
-        private readonly IUserDataManager _userDataManager;
         private readonly IFileSystem _fileSystem;
 
         public ReTrakApi(IJsonSerializer jsonSerializer, ILogger logger, IHttpClient httpClient,
-            IServerApplicationHost appHost, IUserDataManager userDataManager, IFileSystem fileSystem)
+            IServerApplicationHost appHost, IFileSystem fileSystem)
         {
             _httpClient = httpClient;
             _appHost = appHost;
-            _userDataManager = userDataManager;
             _fileSystem = fileSystem;
             _jsonSerializer = jsonSerializer;
             _logger = logger;
@@ -553,233 +546,6 @@ namespace ReTrak.Api
 
 
         /// <summary>
-        /// Rate an item
-        /// </summary>
-        /// <param name="item"></param>
-        /// <param name="rating"></param>
-        /// <param name="retrakUser"></param>
-        /// <returns></returns>
-        public async Task<ReTrakSyncResponse> SendItemRating(BaseItem item, int rating, ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            object data = new { };
-            if (item is Movie)
-            {
-                data = new
-                {
-                    movies = new[]
-                    {
-                        new ReTrakMovieRated
-                        {
-                            title = item.Name,
-                            year = item.ProductionYear,
-                            ids = new ReTrakMovieId
-                            {
-                                imdb = item.GetProviderId(MetadataProviders.Imdb),
-                                tmdb = item.GetProviderId(MetadataProviders.Tmdb).ConvertToInt()
-                            },
-                            rating = rating
-                        }
-                    }
-                };
-
-            }
-            else if (item is Episode)
-            {
-                var episode = item as Episode;
-
-                if (string.IsNullOrEmpty(episode.GetProviderId(MetadataProviders.Tvdb)))
-                {
-                    if (episode.IndexNumber.HasValue)
-                    {
-                        var indexNumber = episode.IndexNumber.Value;
-                        var show = new ReTrakShowRated
-                        {
-                            ids = new ReTrakShowId
-                            {
-                                tvdb = episode.Series.GetProviderId(MetadataProviders.Tvdb).ConvertToInt(),
-                                imdb = episode.Series.GetProviderId(MetadataProviders.Imdb),
-                                tvrage = episode.Series.GetProviderId(MetadataProviders.TvRage).ConvertToInt()
-                            },
-                            seasons = new List<ReTrakShowRated.ReTrakSeasonRated>
-                            {
-                                new ReTrakShowRated.ReTrakSeasonRated
-                                {
-                                    number = episode.GetSeasonNumber(),
-                                    episodes = new List<ReTrakEpisodeRated>
-                                    {
-                                        new ReTrakEpisodeRated
-                                        {
-                                            number = indexNumber,
-                                            rating = rating
-                                        }
-                                    }
-                                }
-                            }
-                        };
-                        data = new
-                        {
-                            shows = new[]
-                            {
-                                show
-                            }
-                        };
-                    }
-                }
-                else
-                {
-                    data = new
-                    {
-                        episodes = new[]
-                        {
-                            new ReTrakEpisodeRated
-                            {
-                                rating = rating,
-                                ids = new ReTrakEpisodeId
-                                {
-                                    tvdb = episode.GetProviderId(MetadataProviders.Tvdb).ConvertToInt()
-                                }
-                            }
-                        }
-                    };
-                }
-            }
-            else // It's a Series
-            {
-                data = new
-                {
-                    shows = new[]
-                    {
-                        new ReTrakShowRated
-                        {
-                            rating = rating,
-                            title = item.Name,
-                            year = item.ProductionYear,
-                            ids = new ReTrakShowId
-                            {
-                                imdb = item.GetProviderId(MetadataProviders.Imdb),
-                                tvdb = item.GetProviderId(MetadataProviders.Tvdb).ConvertToInt()
-                            }
-                        }
-                    }
-                };
-            }
-
-            using (var response = await PostToReTrak(ReTrakUris.SyncRatingsAdd, data, cancellationToken, retrakUser).ConfigureAwait(false))
-            {
-                return await _jsonSerializer.DeserializeFromStreamAsync<ReTrakSyncResponse>(response).ConfigureAwait(false);
-            }
-        }
-
-
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="item"></param>
-        /// <param name="comment"></param>
-        /// <param name="containsSpoilers"></param>
-        /// <param name="retrakUser"></param>
-        /// <param name="isReview"></param>
-        /// <returns></returns>
-        public async Task<object> SendItemComment(BaseItem item, string comment, bool containsSpoilers, ReTrakUser retrakUser, bool isReview = false)
-        {
-            return null;
-            //TODO: This functionallity is not available yet
-            //            string url;
-            //            var data = new Dictionary<string, string>
-            //                           {
-            //                               {"username", retrakUser.UserName},
-            //                               {"password", retrakUser.Password}
-            //                           };
-            //
-            //            if (item is Movie)
-            //            {
-            //                if (item.ProviderIds != null && item.ProviderIds.ContainsKey("Imdb"))
-            //                    data.Add("imdb_id", item.ProviderIds["Imdb"]);
-            //                
-            //                data.Add("title", item.Name);
-            //                data.Add("year", item.ProductionYear != null ? item.ProductionYear.ToString() : "");
-            //                url = ReTrakUris.CommentMovie;
-            //            }
-            //            else
-            //            {
-            //                var episode = item as Episode;
-            //                if (episode != null)
-            //                {
-            //                    if (episode.Series.ProviderIds != null)
-            //                    {
-            //                        if (episode.Series.ProviderIds.ContainsKey("Imdb"))
-            //                            data.Add("imdb_id", episode.Series.ProviderIds["Imdb"]);
-            //
-            //                        if (episode.Series.ProviderIds.ContainsKey("Tvdb"))
-            //                            data.Add("tvdb_id", episode.Series.ProviderIds["Tvdb"]);
-            //                    }
-            //
-            //                    data.Add("season", episode.AiredSeasonNumber.ToString());
-            //                    data.Add("episode", episode.IndexNumber.ToString());
-            //                    url = ReTrakUris.CommentEpisode;   
-            //                }
-            //                else // It's a Series
-            //                {
-            //                    data.Add("title", item.Name);
-            //                    data.Add("year", item.ProductionYear != null ? item.ProductionYear.ToString() : "");
-            //
-            //                    if (item.ProviderIds != null)
-            //                    {
-            //                        if (item.ProviderIds.ContainsKey("Imdb"))
-            //                            data.Add("imdb_id", item.ProviderIds["Imdb"]);
-            //
-            //                        if (item.ProviderIds.ContainsKey("Tvdb"))
-            //                            data.Add("tvdb_id", item.ProviderIds["Tvdb"]);
-            //                    }
-            //                    
-            //                    url = ReTrakUris.CommentShow;
-            //                }
-            //            }
-            //
-            //            data.Add("comment", comment);
-            //            data.Add("spoiler", containsSpoilers.ToString());
-            //            data.Add("review", isReview.ToString());
-            //
-            //            Stream response =
-            //                await
-            //                _httpClient.Post(url, data, Plugin.Instance.ReTrakResourcePool,
-            //                                                 CancellationToken.None).ConfigureAwait(false);
-            //
-            //            return await _jsonSerializer.DeserializeFromStreamAsync<ReTrakResponseDataContract>(response);
-        }
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="retrakUser"></param>
-        /// <returns></returns>
-        public async Task<List<ReTrakMovie>> SendMovieRecommendationsRequest(ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            using (var response = await GetFromReTrak(ReTrakUris.RecommendationsMovies, retrakUser, cancellationToken).ConfigureAwait(false))
-            {
-                return await _jsonSerializer.DeserializeFromStreamAsync<List<ReTrakMovie>>(response).ConfigureAwait(false);
-            }
-        }
-
-
-
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="retrakUser"></param>
-        /// <returns></returns>
-        public async Task<List<ReTrakShow>> SendShowRecommendationsRequest(ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            using (var response = await GetFromReTrak(ReTrakUris.RecommendationsShows, retrakUser, cancellationToken).ConfigureAwait(false))
-            {
-                return await _jsonSerializer.DeserializeFromStreamAsync<List<ReTrakShow>>(response).ConfigureAwait(false);
-            }
-        }
-
-
-
-        /// <summary>
         /// 
         /// </summary>
         /// <param name="retrakUser"></param>
@@ -857,218 +623,6 @@ namespace ReTrak.Api
             }
         }
 
-        private int? ParseId(string value)
-        {
-            int parsed;
-            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
-            {
-                return parsed;
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Send a list of movies to retrak.tv that have been marked watched or unwatched
-        /// </summary>
-        /// <param name="movies">The list of movies to send</param>
-        /// <param name="retrakUser">The retrak user profile that is being updated</param>
-        /// <param name="seen">True if movies are being marked seen, false otherwise</param>
-        /// <param name="cancellationToken">The Cancellation Token</param>
-        /// <returns></returns>
-        public async Task<List<ReTrakSyncResponse>> SendMoviePlaystateUpdates(List<Movie> movies, ReTrakUser retrakUser, bool forceUpdate, bool seen, CancellationToken cancellationToken)
-        {
-            if (movies == null)
-                throw new ArgumentNullException("movies");
-            if (retrakUser == null)
-                throw new ArgumentNullException("retrakUser");
-            if (!forceUpdate && !retrakUser.PostWatchedHistory)
-                return new List<ReTrakSyncResponse>();
-
-            var moviesPayload = movies.Select(m =>
-            {
-                var lastPlayedDate = seen
-                    ? _userDataManager.GetUserData(retrakUser.LinkedMbUserId, m).LastPlayedDate
-                    : null;
-                return new ReTrakMovieWatched
-                {
-                    title = m.Name,
-                    ids = new ReTrakMovieId
-                    {
-                        imdb = m.GetProviderId(MetadataProviders.Imdb),
-                        tmdb =
-                            string.IsNullOrEmpty(m.GetProviderId(MetadataProviders.Tmdb))
-                                ? (int?)null
-                                : ParseId(m.GetProviderId(MetadataProviders.Tmdb))
-                    },
-                    year = m.ProductionYear,
-                    watched_at = lastPlayedDate.HasValue ? lastPlayedDate.Value.ToISO8601() : null
-                };
-            }).ToList();
-            var chunks = moviesPayload.ToChunks(100).ToList();
-            var retrakResponses = new List<ReTrakSyncResponse>();
-
-            foreach (var chunk in chunks)
-            {
-                var data = new ReTrakSyncWatched
-                {
-                    movies = chunk.ToList()
-                };
-                var url = seen ? ReTrakUris.SyncWatchedHistoryAdd : ReTrakUris.SyncWatchedHistoryRemove;
-
-                using (var response = await PostToReTrak(url, data, cancellationToken, retrakUser).ConfigureAwait(false))
-                {
-                    if (response != null)
-                        retrakResponses.Add(await _jsonSerializer.DeserializeFromStreamAsync<ReTrakSyncResponse>(response).ConfigureAwait(false));
-                }
-            }
-            return retrakResponses;
-        }
-
-
-
-        /// <summary>
-        /// Send a list of episodes to retrak.tv that have been marked watched or unwatched
-        /// </summary>
-        /// <param name="episodes">The list of episodes to send</param>
-        /// <param name="retrakUser">The retrak user profile that is being updated</param>
-        /// <param name="seen">True if episodes are being marked seen, false otherwise</param>
-        /// <param name="cancellationToken">The Cancellation Token</param>
-        /// <returns></returns>
-        public async Task<List<ReTrakSyncResponse>> SendEpisodePlaystateUpdates(List<Episode> episodes, ReTrakUser retrakUser, bool forceUpdate, bool seen, CancellationToken cancellationToken)
-        {
-            if (episodes == null)
-                throw new ArgumentNullException("episodes");
-
-            if (retrakUser == null)
-                throw new ArgumentNullException("retrakUser");
-            if (!forceUpdate && !retrakUser.PostWatchedHistory)
-                return new List<ReTrakSyncResponse>();
-
-            var chunks = episodes.ToChunks(100).ToList();
-            var retrakResponses = new List<ReTrakSyncResponse>();
-
-            foreach (var chunk in chunks)
-            {
-                var response = await SendEpisodePlaystateUpdatesInternalAsync(chunk, retrakUser, seen, cancellationToken).ConfigureAwait(false);
-
-                if (response != null)
-                    retrakResponses.Add(response);
-            }
-            return retrakResponses;
-        }
-
-
-        private async Task<ReTrakSyncResponse> SendEpisodePlaystateUpdatesInternalAsync(IEnumerable<Episode> episodeChunk, ReTrakUser retrakUser, bool seen, CancellationToken cancellationToken)
-        {
-            var data = new ReTrakSyncWatched { episodes = new List<ReTrakEpisodeWatched>(), shows = new List<ReTrakShowWatched>() };
-            foreach (var episode in episodeChunk)
-            {
-                var tvDbId = episode.GetProviderId(MetadataProviders.Tvdb);
-                var lastPlayedDate = seen
-                    ? _userDataManager.GetUserData(retrakUser.LinkedMbUserId, episode)
-                        .LastPlayedDate
-                    : null;
-                if (!string.IsNullOrEmpty(tvDbId) && (!episode.IndexNumber.HasValue || !episode.IndexNumberEnd.HasValue || episode.IndexNumberEnd <= episode.IndexNumber))
-                {
-
-                    data.episodes.Add(new ReTrakEpisodeWatched
-                    {
-                        ids = new ReTrakEpisodeId
-                        {
-                            tvdb = int.Parse(tvDbId)
-                        },
-                        watched_at = lastPlayedDate.HasValue ? lastPlayedDate.Value.ToISO8601() : DateTimeOffset.Now.ToISO8601()
-                    });
-                }
-                else if (episode.IndexNumber != null)
-                {
-                    var indexNumber = episode.IndexNumber.Value;
-                    var finalNumber = (episode.IndexNumberEnd ?? episode.IndexNumber).Value;
-
-                    var syncShow = data.shows.FirstOrDefault(sre => sre.ids != null && sre.ids.tvdb == episode.Series.GetProviderId(MetadataProviders.Tvdb).ConvertToInt());
-                    if (syncShow == null)
-                    {
-                        syncShow = new ReTrakShowWatched
-                        {
-                            ids = new ReTrakShowId
-                            {
-                                tvdb = episode.Series.GetProviderId(MetadataProviders.Tvdb).ConvertToInt(),
-                                imdb = episode.Series.GetProviderId(MetadataProviders.Imdb),
-                                tvrage = episode.Series.GetProviderId(MetadataProviders.TvRage).ConvertToInt()
-                            },
-                            seasons = new List<ReTrakSeasonWatched>()
-                        };
-                        data.shows.Add(syncShow);
-                    }
-                    var syncSeason = syncShow.seasons.FirstOrDefault(ss => ss.number == episode.GetSeasonNumber());
-                    if (syncSeason == null)
-                    {
-                        syncSeason = new ReTrakSeasonWatched
-                        {
-                            number = episode.GetSeasonNumber(),
-                            episodes = new List<ReTrakEpisodeWatched>()
-                        };
-                        syncShow.seasons.Add(syncSeason);
-                    }
-                    for (var number = indexNumber; number <= finalNumber; number++)
-                    {
-                        syncSeason.episodes.Add(new ReTrakEpisodeWatched
-                        {
-                            number = number,
-                            watched_at = lastPlayedDate.HasValue ? lastPlayedDate.Value.ToISO8601() : DateTimeOffset.Now.ToISO8601()
-                        });
-                    }
-                }
-            }
-            var url = seen ? ReTrakUris.SyncWatchedHistoryAdd : ReTrakUris.SyncWatchedHistoryRemove;
-
-            using (var response = await PostToReTrak(url, data, cancellationToken, retrakUser).ConfigureAwait(false))
-            {
-                return await _jsonSerializer.DeserializeFromStreamAsync<ReTrakSyncResponse>(response).ConfigureAwait(false);
-            }
-        }
-
-        public async Task RefreshUserAuth(ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            var data = new ReTrakUserTokenRequest
-            {
-                client_id = ReTrakUris.Id,
-                client_secret = ReTrakUris.Secret,
-                redirect_uri = "urn:ietf:wg:oauth:2.0:oob"
-            };
-
-            if (!string.IsNullOrWhiteSpace(retrakUser.PIN))
-            {
-                data.code = retrakUser.PIN;
-                data.grant_type = "authorization_code";
-            }
-            else if (!string.IsNullOrWhiteSpace(retrakUser.RefreshToken))
-            {
-                data.refresh_token = retrakUser.RefreshToken;
-                data.grant_type = "refresh_token";
-            }
-            else
-            {
-                _logger.Error("Tried to reauthenticate with ReTrak, but neither PIN nor refreshToken was available");
-            }
-
-            ReTrakUserToken userToken;
-            using (var response = await PostToReTrak(ReTrakUris.Token, data, null, cancellationToken).ConfigureAwait(false))
-            {
-                userToken = await _jsonSerializer.DeserializeFromStreamAsync<ReTrakUserToken>(response).ConfigureAwait(false);
-            }
-
-            if (userToken != null)
-            {
-                retrakUser.AccessToken = userToken.access_token;
-                retrakUser.RefreshToken = userToken.refresh_token;
-                retrakUser.PIN = null;
-                retrakUser.AccessTokenExpiration = DateTimeOffset.Now.AddMonths(2);
-                Plugin.Instance.SaveConfiguration();
-            }
-        }
-
         private Task<Stream> GetFromReTrak(string url, ReTrakUser retrakUser, CancellationToken cancellationToken)
         {
             return GetFromReTrak(url, cancellationToken, retrakUser);
@@ -1095,11 +649,6 @@ namespace ReTrak.Api
             {
                 Plugin.Instance.ReTrakResourcePool.Release();
             }
-        }
-
-        private Task<Stream> PostToReTrak(string url, object data, ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            return PostToReTrak(url, data, cancellationToken, retrakUser);
         }
 
         /// <summary>
@@ -1163,8 +712,6 @@ namespace ReTrak.Api
                 EnableHttpCompression = false,
                 EnableKeepAlive = false
             };
-            options.RequestHeaders.Add("retrak-api-version", "2");
-            options.RequestHeaders.Add("retrak-api-key", ReTrakUris.Id);
             return options;
         }
 
