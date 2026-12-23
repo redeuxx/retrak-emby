@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using ReTrak.Api.DataContracts.BaseModel;
 using ReTrak.Api.DataContracts.Sync.Collection;
 
 namespace ReTrak.Api.DataContracts.Sync
@@ -14,10 +13,6 @@ namespace ReTrak.Api.DataContracts.Sync
     }
 
     public class ReTrakSyncCollected : ReTrakSync<ReTrakMovieCollected, ReTrakShowCollected, ReTrakEpisodeCollected>
-    {
-    }
-
-    public class ReTrakSyncUncollected : ReTrakSync<ReTrakMovie, ReTrakShowCollected, ReTrakEpisodeCollected>
     {
     }
 }

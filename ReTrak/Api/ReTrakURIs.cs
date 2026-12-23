@@ -25,7 +25,6 @@ namespace ReTrak.Api
         #region POST URI's
 
         public static string SyncCollectionAdd => $"{BaseUrl}/sync/collection";
-        public static string SyncCollectionRemove => $"{BaseUrl}/sync/collection/remove";
 
         public static string ScrobbleStart => $"{BaseUrl}/scrobble/start";
         public static string ScrobblePause => $"{BaseUrl}/scrobble/pause";

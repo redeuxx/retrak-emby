@@ -1,9 +1,7 @@
 using MediaBrowser.Controller.Entities;
 using ReTrak.Api;
 using ReTrak.Api.DataContracts.BaseModel;
-using ReTrak.Api.DataContracts.Users.Collection;
 using ReTrak.Helpers;
-using ReTrak.ScheduledTasks;
 using Xunit;
 
 namespace ReTrak.Tests;
@@ -87,25 +85,6 @@ public class SyncTests
     [InlineData(3, 1, new[] { 3 })]
     public void EpisodeNumbersCoverTheWholeFile(int? first, int? last, int[] expected)
         => Assert.Equal(expected, Extensions.GetEpisodeNumbers(first, last));
-
-    [Fact]
-    public void OnlyEpisodesMissingFromTheLibraryAreRemoved()
-    {
-        var show = new ReTrakShowCollected
-        {
-            show = new ReTrakShow(),
-            seasons = [new() { number = 1, episodes = [new() { number = 1 }, new() { number = 2 }] }]
-        };
-
-        Assert.Null(SyncLibraryTask.GetRemoval(show, [(1, 1), (1, 2)]));
-        Assert.Equal([2], SyncLibraryTask.GetRemoval(show, [(1, 1)]).seasons.Single().episodes.Select(e => e.number));
-
-        // Without its episodes listed, ReTrak would keep them
-        Assert.Equal([1, 2], SyncLibraryTask.GetRemoval(show, null).seasons.Single().episodes.Select(e => e.number));
-
-        show.seasons = null;
-        Assert.NotNull(SyncLibraryTask.GetRemoval(show, null));
-    }
 
     [Fact]
     public void ChunksKeepEveryItemInOrder()

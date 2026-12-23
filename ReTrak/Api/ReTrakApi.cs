@@ -23,7 +23,6 @@ using ReTrak.Api.DataContracts.Scrobble;
 using ReTrak.Api.DataContracts.Sync;
 using ReTrak.Api.DataContracts.Users.Playback;
 using ReTrak.Api.DataContracts.Users.Watched;
-using ReTrak.Helpers;
 using ReTrak.Model;
 using ReTrakEpisodeCollected = ReTrak.Api.DataContracts.Sync.Collection.ReTrakEpisodeCollected;
 using ReTrakMovieCollected = ReTrak.Api.DataContracts.Sync.Collection.ReTrakMovieCollected;
@@ -90,7 +89,7 @@ namespace ReTrak.Api
                     && HasTvIds(series);
             }
 
-            return item is Series && HasTvIds(item);
+            return false;
         }
 
         private static bool HasTvIds(BaseItem item)
@@ -193,41 +192,10 @@ namespace ReTrak.Api
         }
 
         /// <summary>
-        /// Remove movies from the user's ReTrak collection.
-        /// </summary>
-        public async Task<List<ReTrakSyncResponse>> SendCollectionRemovalsAsync(List<ReTrakMovie> movies, ReTrakUser retrakUser,
-            CancellationToken cancellationToken)
-        {
-            var responses = new List<ReTrakSyncResponse>();
-            foreach (var chunk in movies.ToChunks(ChunkSize))
-            {
-                var data = new ReTrakSyncUncollected { movies = chunk };
-                responses.Add(await PostCollection(ReTrakUris.SyncCollectionRemove, data, retrakUser, cancellationToken).ConfigureAwait(false));
-            }
-
-            return responses;
-        }
-
-        /// <summary>
-        /// Remove episodes, grouped by show, from the user's ReTrak collection.
-        /// </summary>
-        public async Task<List<ReTrakSyncResponse>> SendLibraryRemovalsAsync(List<ReTrakShowCollected> uncollectedEpisodes, ReTrakUser retrakUser, CancellationToken cancellationToken)
-        {
-            var responses = new List<ReTrakSyncResponse>();
-            foreach (var chunk in uncollectedEpisodes.ToChunks(ChunkSize))
-            {
-                var data = new ReTrakSyncUncollected { shows = chunk };
-                responses.Add(await PostCollection(ReTrakUris.SyncCollectionRemove, data, retrakUser, cancellationToken).ConfigureAwait(false));
-            }
-
-            return responses;
-        }
-
-        /// <summary>
-        /// Add movies to, or remove them from, the user's ReTrak collection.
+        /// Add movies to the user's ReTrak collection.
         /// </summary>
         public async Task<List<ReTrakSyncResponse>> SendLibraryUpdateAsync(List<Movie> movies, ReTrakUser retrakUser,
-            CancellationToken cancellationToken, EventType eventType)
+            CancellationToken cancellationToken)
         {
             var responses = new List<ReTrakSyncResponse>();
             foreach (var chunk in movies.ToChunks(ChunkSize))
@@ -236,52 +204,26 @@ namespace ReTrak.Api
                 {
                     movies = chunk.Select(movie => GetCollectedMovie(movie, retrakUser)).ToList()
                 };
-                responses.Add(await PostCollection(GetCollectionUrl(eventType), data, retrakUser, cancellationToken).ConfigureAwait(false));
+                responses.Add(await PostCollection(data, retrakUser, cancellationToken).ConfigureAwait(false));
             }
 
             return responses;
         }
 
         /// <summary>
-        /// Add episodes to, or remove them from, the user's ReTrak collection.
+        /// Add episodes to the user's ReTrak collection.
         /// </summary>
         public async Task<List<ReTrakSyncResponse>> SendLibraryUpdateAsync(List<Episode> episodes,
-            ReTrakUser retrakUser, CancellationToken cancellationToken, EventType eventType)
+            ReTrakUser retrakUser, CancellationToken cancellationToken)
         {
             var responses = new List<ReTrakSyncResponse>();
             foreach (var chunk in episodes.ToChunks(ChunkSize))
             {
                 var data = GetCollectedEpisodes(chunk, retrakUser);
-                responses.Add(await PostCollection(GetCollectionUrl(eventType), data, retrakUser, cancellationToken).ConfigureAwait(false));
+                responses.Add(await PostCollection(data, retrakUser, cancellationToken).ConfigureAwait(false));
             }
 
             return responses;
-        }
-
-        /// <summary>
-        /// Add a show to, or remove it from, the user's ReTrak collection.
-        /// </summary>
-        public Task<ReTrakSyncResponse> SendLibraryUpdateAsync(Series show, ReTrakUser retrakUser, CancellationToken cancellationToken, EventType eventType)
-        {
-            var data = new ReTrakSyncCollected
-            {
-                shows = new List<ReTrakShowCollected>
-                {
-                    new ReTrakShowCollected
-                    {
-                        title = show.Name,
-                        year = show.ProductionYear,
-                        ids = GetShowIds(show)
-                    }
-                }
-            };
-
-            return PostCollection(GetCollectionUrl(eventType), data, retrakUser, cancellationToken);
-        }
-
-        private static string GetCollectionUrl(EventType eventType)
-        {
-            return eventType == EventType.Add ? ReTrakUris.SyncCollectionAdd : ReTrakUris.SyncCollectionRemove;
         }
 
         private static ReTrakMovieCollected GetCollectedMovie(Movie movie, ReTrakUser retrakUser)
@@ -444,9 +386,9 @@ namespace ReTrak.Api
             }
         }
 
-        private async Task<ReTrakSyncResponse> PostCollection(string url, object data, ReTrakUser retrakUser, CancellationToken cancellationToken)
+        private async Task<ReTrakSyncResponse> PostCollection(object data, ReTrakUser retrakUser, CancellationToken cancellationToken)
         {
-            using (var response = await PostToReTrak(url, data, retrakUser, true, cancellationToken).ConfigureAwait(false))
+            using (var response = await PostToReTrak(ReTrakUris.SyncCollectionAdd, data, retrakUser, true, cancellationToken).ConfigureAwait(false))
             {
                 return await _jsonSerializer.DeserializeFromStreamAsync<ReTrakSyncResponse>(response).ConfigureAwait(false);
             }

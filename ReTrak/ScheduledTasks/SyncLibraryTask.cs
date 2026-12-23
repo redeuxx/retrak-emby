@@ -18,16 +18,14 @@ using ReTrak.Api;
 using ReTrak.Api.DataContracts.Sync;
 using ReTrak.Helpers;
 using ReTrak.Model;
-using ReTrakEpisodeCollected = ReTrak.Api.DataContracts.Sync.Collection.ReTrakEpisodeCollected;
 using ReTrakMovieCollected = ReTrak.Api.DataContracts.Users.Collection.ReTrakMovieCollected;
-using ReTrakShowCollected = ReTrak.Api.DataContracts.Sync.Collection.ReTrakShowCollected;
 using UserShowCollected = ReTrak.Api.DataContracts.Users.Collection.ReTrakShowCollected;
 
 namespace ReTrak.ScheduledTasks
 {
     /// <summary>
-    /// Brings the ReTrak collection of each user in line with their local library. Watched states are
-    /// imported by <see cref="SyncFromReTrakTask"/>.
+    /// Adds what is in the local library of each user to their ReTrak collection. It never removes anything, as
+    /// the collection can hold items from elsewhere. Watched states are imported by <see cref="SyncFromReTrakTask"/>.
     /// </summary>
     public class SyncLibraryTask : IScheduledTask
     {
@@ -59,7 +57,7 @@ namespace ReTrak.ScheduledTasks
 
         public string Category => "ReTrak";
 
-        public string Description => "Syncs the media in each user's libraries with their ReTrak collection. Warning: this also removes movies and episodes from the collection that are not in those libraries, are in an excluded folder, or have no IMDb, TMDB, or TVDB id in Emby, including any added to ReTrak some other way. To keep them, turn off Sync collection for that user in the ReTrak plugin settings first, and leave it off.";
+        public string Description => "Adds the media in each user's libraries to their ReTrak collection. Nothing is removed from the collection.";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new List<TaskTriggerInfo>();
 
@@ -120,22 +118,7 @@ namespace ReTrak.ScheduledTasks
                 .ToList();
 
             _logger.Info("Movies to add to the ReTrak collection of {0}: {1}", user.Name, toAdd.Count);
-            LogNotFound(await _retrakApi.SendLibraryUpdateAsync(toAdd, retrakUser, cancellationToken, EventType.Add).ConfigureAwait(false));
-
-            // An empty library is more likely to be unavailable than to be meant
-            if (libraryMovies.Count == 0)
-            {
-                return;
-            }
-
-            var libraryIndex = new MatchIndex<Movie>(libraryMovies, MatchKeys.ForMovie);
-            var toRemove = collectedMovies
-                .Select(m => m.movie)
-                .Where(movie => libraryIndex.Find(MatchKeys.ForMovie(movie)) == null)
-                .ToList();
-
-            _logger.Info("Movies to remove from the ReTrak collection of {0}: {1}", user.Name, toRemove.Count);
-            LogNotFound(await _retrakApi.SendCollectionRemovalsAsync(toRemove, retrakUser, cancellationToken).ConfigureAwait(false));
+            LogNotFound(await _retrakApi.SendLibraryUpdateAsync(toAdd, retrakUser, cancellationToken).ConfigureAwait(false));
         }
 
         private async Task SyncShows(User user, ReTrakUser retrakUser, CancellationToken cancellationToken)
@@ -149,7 +132,6 @@ namespace ReTrak.ScheduledTasks
             var collectedNumbers = collectedShows.ToDictionary(
                 show => show,
                 show => new HashSet<(int, int)>(GetSeasons(show).SelectMany(season => season.episodes.Select(e => (season.number, e.number)))));
-            var libraryNumbers = new Dictionary<UserShowCollected, HashSet<(int, int)>>();
 
             var toAdd = new List<Episode>();
             foreach (var episode in libraryEpisodes)
@@ -168,14 +150,8 @@ namespace ReTrak.ScheduledTasks
                     continue;
                 }
 
-                if (!libraryNumbers.TryGetValue(show, out var numbers))
-                {
-                    libraryNumbers[show] = numbers = new HashSet<(int, int)>();
-                }
-
                 var season = episode.GetSeasonNumber();
                 var episodeNumbers = episode.GetEpisodeNumbers().Select(number => (season, number)).ToList();
-                numbers.UnionWith(episodeNumbers);
                 if (episodeNumbers.Count == 0 || !collectedNumbers[show].IsSupersetOf(episodeNumbers))
                 {
                     toAdd.Add(episode);
@@ -183,54 +159,7 @@ namespace ReTrak.ScheduledTasks
             }
 
             _logger.Info("Episodes to add to the ReTrak collection of {0}: {1}", user.Name, toAdd.Count);
-            LogNotFound(await _retrakApi.SendLibraryUpdateAsync(toAdd, retrakUser, cancellationToken, EventType.Add).ConfigureAwait(false));
-
-            // An empty library is more likely to be unavailable than to be meant
-            if (libraryEpisodes.Count == 0)
-            {
-                return;
-            }
-
-            var toRemove = collectedShows
-                .Select(show => GetRemoval(show, libraryNumbers.TryGetValue(show, out var numbers) ? numbers : null))
-                .Where(removal => removal != null)
-                .ToList();
-
-            _logger.Info("Shows to remove, or remove episodes of, from the ReTrak collection of {0}: {1}", user.Name, toRemove.Count);
-            LogNotFound(await _retrakApi.SendLibraryRemovalsAsync(toRemove, retrakUser, cancellationToken).ConfigureAwait(false));
-        }
-
-        /// <summary>
-        /// Gets what to remove of a collected show, or null if it is all in the library.
-        /// </summary>
-        /// <param name="libraryNumbers">The season and episode numbers in the library, or null if it doesn't have the show.</param>
-        internal static ReTrakShowCollected GetRemoval(UserShowCollected show, HashSet<(int, int)> libraryNumbers)
-        {
-            var seasons = GetSeasons(show)
-                .Select(season => new ReTrakShowCollected.ReTrakSeasonCollected
-                {
-                    number = season.number,
-                    episodes = season.episodes
-                        .Where(e => libraryNumbers == null || !libraryNumbers.Contains((season.number, e.number)))
-                        .Select(e => new ReTrakEpisodeCollected { number = e.number })
-                        .ToList()
-                })
-                .Where(season => season.episodes.Count > 0)
-                .ToList();
-
-            if (seasons.Count == 0 && libraryNumbers != null)
-            {
-                return null;
-            }
-
-            // Without seasons ReTrak removes the show itself but keeps its episodes
-            return new ReTrakShowCollected
-            {
-                ids = show.show.ids,
-                title = show.show.title,
-                year = show.show.year,
-                seasons = seasons.Count > 0 ? seasons : null
-            };
+            LogNotFound(await _retrakApi.SendLibraryUpdateAsync(toAdd, retrakUser, cancellationToken).ConfigureAwait(false));
         }
 
         private static IEnumerable<UserShowCollected.ReTrakSeasonCollected> GetSeasons(UserShowCollected show)

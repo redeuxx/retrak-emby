@@ -14,7 +14,7 @@ using ReTrak.Model;
 namespace ReTrak.Helpers
 {
     /// <summary>
-    /// Collects library changes and sends them to ReTrak once the library has been quiet for a while.
+    /// Collects items added to the library and adds them to the ReTrak collections once the library has been quiet for a while.
     /// </summary>
     internal sealed class LibraryManagerEventsHelper : IDisposable
     {
@@ -25,7 +25,7 @@ namespace ReTrak.Helpers
         private readonly ILogger _logger;
         private readonly ReTrakApi _retrakApi;
         private readonly IUserManager _userManager;
-        private Dictionary<Guid, LibraryEvent> _queuedEvents = new Dictionary<Guid, LibraryEvent>();
+        private Dictionary<Guid, BaseItem> _queuedItems = new Dictionary<Guid, BaseItem>();
 
         public LibraryManagerEventsHelper(ILogger logger, ReTrakApi retrakApi, IUserManager userManager)
         {
@@ -35,14 +35,11 @@ namespace ReTrak.Helpers
             _timer = new Timer(OnTimerCallback, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
-        /// <summary>
-        /// Queues a change. The last change of an item wins.
-        /// </summary>
-        public void QueueItem(BaseItem item, BaseItem parent, EventType eventType)
+        public void QueueItem(BaseItem item)
         {
             lock (_lock)
             {
-                _queuedEvents[item.Id] = new LibraryEvent { Item = item, Parent = parent, EventType = eventType };
+                _queuedItems[item.Id] = item;
                 _timer.Change(_quietPeriod, Timeout.InfiniteTimeSpan);
             }
         }
@@ -56,21 +53,21 @@ namespace ReTrak.Helpers
         {
             try
             {
-                await SendQueuedEvents().ConfigureAwait(false);
+                await SendQueuedItems().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.ErrorException("Error sending library changes to ReTrak", ex);
+                _logger.ErrorException("Error adding library items to ReTrak", ex);
             }
         }
 
-        private async Task SendQueuedEvents()
+        private async Task SendQueuedItems()
         {
-            List<LibraryEvent> events;
+            List<BaseItem> queuedItems;
             lock (_lock)
             {
-                events = _queuedEvents.Values.ToList();
-                _queuedEvents = new Dictionary<Guid, LibraryEvent>();
+                queuedItems = _queuedItems.Values.ToList();
+                _queuedItems = new Dictionary<Guid, BaseItem>();
             }
 
             foreach (var user in _userManager.Users)
@@ -81,67 +78,32 @@ namespace ReTrak.Helpers
                     continue;
                 }
 
-                var items = events
-                    .Where(e => _retrakApi.CanSync(e.Item, retrakUser) && IsVisible(e, user))
-                    .ToLookup(e => e.EventType, e => e.Item);
+                var items = queuedItems.Where(item => _retrakApi.CanSync(item, retrakUser) && item.IsVisibleStandalone(user)).ToList();
 
-                // Removals go first, so that a replaced file ends up collected
-                foreach (var eventType in new[] { EventType.Remove, EventType.Add })
-                {
-                    var movies = items[eventType].OfType<Movie>().ToList();
-                    await Send(movies.Count, "movies", eventType, user, () => _retrakApi.SendLibraryUpdateAsync(movies, retrakUser, CancellationToken.None, eventType)).ConfigureAwait(false);
+                var movies = items.OfType<Movie>().ToList();
+                await Send(movies.Count, "movies", user, () => _retrakApi.SendLibraryUpdateAsync(movies, retrakUser, CancellationToken.None)).ConfigureAwait(false);
 
-                    var episodes = items[eventType].OfType<Episode>().ToList();
-                    await Send(episodes.Count, "episodes", eventType, user, () => _retrakApi.SendLibraryUpdateAsync(episodes, retrakUser, CancellationToken.None, eventType)).ConfigureAwait(false);
-                }
-
-                foreach (var show in items[EventType.Remove].OfType<Series>())
-                {
-                    await Send(1, "shows", EventType.Remove, user, () => _retrakApi.SendLibraryUpdateAsync(show, retrakUser, CancellationToken.None, EventType.Remove)).ConfigureAwait(false);
-                }
+                var episodes = items.OfType<Episode>().ToList();
+                await Send(episodes.Count, "episodes", user, () => _retrakApi.SendLibraryUpdateAsync(episodes, retrakUser, CancellationToken.None)).ConfigureAwait(false);
             }
         }
 
-        /// <summary>
-        /// Checks that a user may know about an item. A removed item is in no library anymore, so its parent decides.
-        /// </summary>
-        private static bool IsVisible(LibraryEvent libraryEvent, User user)
-        {
-            var item = libraryEvent.EventType == EventType.Remove ? libraryEvent.Parent : libraryEvent.Item;
-            return item == null || item.IsVisibleStandalone(user);
-        }
-
-        private async Task Send(int count, string type, EventType eventType, User user, Func<Task> send)
+        private async Task Send(int count, string type, User user, Func<Task> send)
         {
             if (count == 0)
             {
                 return;
             }
 
-            _logger.Info("Sending library changes of user {0} to ReTrak: {1} {2} ({3})", user.Name, count, type, eventType);
+            _logger.Info("Adding {0} {1} to the ReTrak collection of {2}", count, type, user.Name);
             try
             {
                 await send().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.ErrorException("Error sending library changes of user {0} to ReTrak", ex, user.Name);
+                _logger.ErrorException("Error adding {0} to the ReTrak collection of {1}", ex, type, user.Name);
             }
         }
-    }
-
-    internal class LibraryEvent
-    {
-        public BaseItem Item { get; set; }
-
-        public BaseItem Parent { get; set; }
-
-        public EventType EventType { get; set; }
-    }
-
-    public enum EventType
-    {
-        Add,
-        Remove
     }
 }

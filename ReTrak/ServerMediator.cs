@@ -55,7 +55,6 @@ namespace ReTrak
             _sessionManager.PlaybackProgress += KernelPlaybackProgress;
             _sessionManager.PlaybackStopped += KernelPlaybackStopped;
             _libraryManager.ItemAdded += LibraryManagerItemAdded;
-            _libraryManager.ItemRemoved += LibraryManagerItemRemoved;
         }
 
         public void Dispose()
@@ -64,20 +63,14 @@ namespace ReTrak
             _sessionManager.PlaybackProgress -= KernelPlaybackProgress;
             _sessionManager.PlaybackStopped -= KernelPlaybackStopped;
             _libraryManager.ItemAdded -= LibraryManagerItemAdded;
-            _libraryManager.ItemRemoved -= LibraryManagerItemRemoved;
             _libraryManagerEventsHelper.Dispose();
         }
 
-        private void LibraryManagerItemRemoved(object sender, ItemChangeEventArgs e) => QueueLibraryChange(e, EventType.Remove);
-
-        private void LibraryManagerItemAdded(object sender, ItemChangeEventArgs e) => QueueLibraryChange(e, EventType.Add);
-
-        private void QueueLibraryChange(ItemChangeEventArgs e, EventType eventType)
+        private void LibraryManagerItemAdded(object sender, ItemChangeEventArgs e)
         {
-            var item = e.Item;
-            if ((item is Movie || item is Episode || item is Series) && item.LocationType != LocationType.Virtual)
+            if ((e.Item is Movie || e.Item is Episode) && e.Item.LocationType != LocationType.Virtual)
             {
-                _libraryManagerEventsHelper.QueueItem(item, e.Parent, eventType);
+                _libraryManagerEventsHelper.QueueItem(e.Item);
             }
         }
 
