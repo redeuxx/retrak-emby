@@ -25,6 +25,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>ReTrak.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="mediabrowser.server.core" Version="4.2.0.6-beta4" />
     <PackageReference Include="System.Memory" Version="4.5.3" />
   </ItemGroup>

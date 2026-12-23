@@ -18,11 +18,11 @@ Download `retrak-emby.dll` from the [latest release](https://github.com/redeuxx/
 
 **Option B: Build from source**
 
-To compile the plugin yourself, use the dotnet CLI or build with Visual Studio:
+To compile the plugin yourself, install the .NET 10 SDK, then use the dotnet CLI or build with Visual Studio:
 ```bash
 dotnet build ReTrak.sln -c Release
 ```
-This produces a `retrak-emby.dll` file in the build output directory (`ReTrak/bin/Release/netstandard2.0/`).
+This produces a `retrak-emby.dll` file in the build output directory (`ReTrak/bin/Release/netstandard2.0/`). Run the tests with `dotnet test ReTrak.sln`.
 
 ### 2. Install the Plugin
 1. Copy the `retrak-emby.dll` file.
