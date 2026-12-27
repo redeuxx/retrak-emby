@@ -106,16 +106,6 @@ namespace ReTrak.Api
             return token.Length <= MaxTokenLength && token.All(c => c > ' ' && c <= '~');
         }
 
-        private Guid GetSessionUserId()
-        {
-            // Server API keys are not tied to a user
-            var user = _authorizationContext.GetAuthorizationInfo(Request)?.User;
-            if (user == null)
-            {
-                throw new SecurityException("Sign in as a user to manage ReTrak settings.", SecurityExceptionType.Unauthenticated);
-            }
-
-            return user.Id;
-        }
+        private Guid GetSessionUserId() => _authorizationContext.GetSessionUser(Request).Id;
     }
 }

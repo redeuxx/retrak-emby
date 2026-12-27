@@ -40,7 +40,7 @@
                             <span>Sync collection</span>
                         </label>
                         <div class="fieldDescription checkboxFieldDescription">
-                            When checked, the movies and episodes in your Emby libraries are added to your ReTrak collection. Nothing is ever removed from the collection.
+                            When checked, movies and episodes are added to your ReTrak collection as they are added to your Emby libraries. This never removes anything.
                         </div>
                     </div>
 
@@ -68,6 +68,23 @@
                         <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
                     </div>
                 </form>
+
+                <div class="verticalSection" style="margin-top: 2em;">
+                    <h2 class="sectionTitle">Sync collection now</h2>
+                    <p>
+                        Makes your ReTrak collection match your Emby libraries: adds what is missing, and removes what is not in Emby. You see the changes first, and nothing happens until you confirm. Items you marked as owned on disc or tape on ReTrak are never removed.
+                    </p>
+                    <button is="emby-button" type="button" id="btnCompareCollection" class="raised block"><span>Compare with ReTrak</span></button>
+                    <div id="collectionSyncStatus" role="status" style="margin-top: 1em;"></div>
+                    <div id="collectionSyncPreview" class="hide">
+                        <ul id="collectionSyncNotes"></ul>
+                        <details id="collectionSyncRemovals">
+                            <summary>To be removed for good, also if you added them to ReTrak yourself</summary>
+                            <ul style="max-height: 20em; overflow-y: auto;"></ul>
+                        </details>
+                        <button is="emby-button" type="button" id="btnRunCollectionSync" class="raised button-submit block"><span>Sync now</span></button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

@@ -6,7 +6,8 @@ ReTrak for Emby is a plugin for Emby Server that automatically scrobbles media p
 
 - **Real-Time Scrobbles**: Automatically reports play, pause, resume, and stop events from any Emby client to ReTrak.
 - **Watched State Import**: Imports watched states and playback progress from ReTrak into Emby. ReTrak has no endpoint for bulk watched updates, so Emby reports plays through scrobbling only.
-- **Collection Sync**: Adds the movies and episodes in your Emby library to your ReTrak collection, as they are added to Emby and through the **Sync library to retrak.tv** scheduled task. Nothing is ever removed from your ReTrak collection, not even when you delete something from Emby.
+- **Automatic Collection Updates**: Adds movies and episodes to your ReTrak collection as they are added to your Emby libraries. This never removes anything.
+- **Collection Sync on Demand**: Each user can make their ReTrak collection match their Emby libraries, which also removes what is not in Emby. See [Sync your collection](#5-sync-your-collection).
 
 ## Setup Guide
 
@@ -44,3 +45,15 @@ On Emby versions before 4.8 the page is not listed there. Users can open it dire
 ```text
 http://<your-emby-server>/web/index.html#!/configurationpage?name=retrakuser
 ```
+
+### 5. Sync Your Collection
+
+On the same page, **Compare with ReTrak** shows what a sync would add and remove. Nothing changes until you select **Sync now**.
+
+- **Removing is permanent.** Items you added to ReTrak some other way are removed too if they are not in Emby. Their watch history stays.
+- **Physical copies are safe.** To keep a movie, season, or show you own on disc or tape, open it on ReTrak and add a physical copy. A copy of a season or show covers all its episodes.
+- **Only what you can see counts.** Items in libraries you have no access to count as missing from Emby. Items in excluded folders are neither added nor removed.
+- **When in doubt, it stays.** Items are matched by id first, then by episode number, or by title and year. Movies and episodes that Emby may have, without the ids to tell, are not removed.
+- **Give Emby TMDB ids for the best result.** ReTrak knows every movie, show, and episode by its TMDB id. Without one, a movie or show with another title than on ReTrak can't be recognized, and episodes in another order, such as DVD order, are matched to the wrong ones. The preview warns about both, so check its list.
+- **Nothing is removed when Emby lists no movies or no episodes** for that kind, as the library is then more likely offline than empty. A drive that is only partly available can still make items look missing, so check the list.
+- Removing needs a ReTrak server that supports physical copies. With an older one, the sync only adds.

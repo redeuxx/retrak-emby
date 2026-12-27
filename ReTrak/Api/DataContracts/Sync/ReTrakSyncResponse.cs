@@ -11,6 +11,11 @@ namespace ReTrak.Api.DataContracts.Sync
 
         public Items existing { get; set; }
 
+        /// <summary>
+        /// Not removed, as the user has them on disc or tape.
+        /// </summary>
+        public Items kept { get; set; }
+
         public class Items
         {
             public int movies { get; set; }

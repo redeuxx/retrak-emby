@@ -55,7 +55,10 @@ namespace ReTrak.Helpers
             => ForItem(movie).Concat(ForTitle(movie.Name, movie.ProductionYear));
 
         public static IEnumerable<string> ForMovie(ReTrakMovie movie)
-            => ForIds(movie.ids?.imdb, movie.ids?.tmdb, null).Concat(ForTitle(movie.title, movie.year));
+            => ForMovieIds(movie).Concat(ForTitle(movie.title, movie.year));
+
+        public static IEnumerable<string> ForMovieIds(ReTrakMovie movie)
+            => ForIds(movie.ids?.imdb, movie.ids?.tmdb, null);
 
         public static IEnumerable<string> ForShow(ReTrakShow show)
             => ForIds(show.ids?.imdb, show.ids?.tmdb, show.ids?.tvdb);

@@ -22,5 +22,7 @@ namespace ReTrak.Model
         {
             SkipUnwatchedImportFromReTrak = true;
         }
+
+        public ReTrakUser Copy() => (ReTrakUser)MemberwiseClone();
     }
 }
