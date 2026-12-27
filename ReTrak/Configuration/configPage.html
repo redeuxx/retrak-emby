@@ -56,10 +56,10 @@
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label>
                             <input is="emby-checkbox" type="checkbox" id="chkSyncCollection" name="chkSyncCollection" />
-                            <span>Sync collection</span>
+                            <span>Sync collection (only adds)</span>
                         </label>
                         <div class="fieldDescription checkboxFieldDescription">
-                            When checked, movies and episodes are added to the user's ReTrak collection as they are added to the user's Emby libraries. This never removes anything. Users can start a full sync themselves under ReTrak in their own settings.
+                            When checked, movies and episodes are added to the user's ReTrak collection as they are added to the user's Emby libraries, and by the scheduled task <b>Add libraries to ReTrak collections</b>. This never removes anything, and each user can turn it on or off themselves. The task runs only when you start it, or give it a schedule, under Scheduled Tasks. Removing what is not in Emby is something only users can do, once at a time, under ReTrak in their own settings.
                         </div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">

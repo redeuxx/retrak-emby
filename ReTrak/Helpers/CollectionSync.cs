@@ -91,17 +91,31 @@ namespace ReTrak.Helpers
         public async Task<(int Added, int Removed, int NotFound)> Apply(CollectionChanges changes, User user, ReTrakUser retrakUser, CancellationToken cancellationToken)
         {
             _logger.Info(
-                "Syncing the ReTrak collection of {0}: adding {1} movies and {2} episodes, removing {3} movies and {4} episodes",
-                user.Name, changes.MoviesToAdd.Count, changes.EpisodesToAdd.Count, changes.Removals.Movies.Count, changes.Removals.EpisodeCount);
+                "Removing {0} movies and {1} episodes from the ReTrak collection of {2}",
+                changes.Removals.Movies.Count, changes.Removals.EpisodeCount, user.Name);
 
             var removed = await _retrakApi.SendCollectionRemovalsAsync(changes.Removals, retrakUser, cancellationToken).ConfigureAwait(false);
             LogNotFound(removed);
+
+            var (added, notFound) = await Add(changes, user, retrakUser, cancellationToken).ConfigureAwait(false);
+            return (added, Count(removed, r => r.deleted), notFound);
+        }
+
+        /// <summary>
+        /// Adds what is missing from the collection, and leaves the removals alone.
+        /// Gets how many items ReTrak added, and how many it doesn't know.
+        /// </summary>
+        public async Task<(int Added, int NotFound)> Add(CollectionChanges changes, User user, ReTrakUser retrakUser, CancellationToken cancellationToken)
+        {
+            _logger.Info(
+                "Adding {0} movies and {1} episodes to the ReTrak collection of {2}, and updating {3} movies",
+                changes.MoviesToAdd.Count, changes.EpisodesToAdd.Count, user.Name, changes.MoviesToUpdate.Count);
 
             var added = await _retrakApi.SendLibraryUpdateAsync(changes.MoviesToAdd.Concat(changes.MoviesToUpdate).ToList(), retrakUser, cancellationToken).ConfigureAwait(false);
             added.AddRange(await _retrakApi.SendLibraryUpdateAsync(changes.EpisodesToAdd, retrakUser, cancellationToken).ConfigureAwait(false));
             LogNotFound(added);
             var notFound = added.Select(r => r?.not_found).Where(n => n != null).Sum(n => (n.movies?.Count ?? 0) + (n.shows?.Count ?? 0) + (n.episodes?.Count ?? 0));
-            return (Count(added, r => r.added), Count(removed, r => r.deleted), notFound);
+            return (Count(added, r => r.added), notFound);
         }
 
         private static int Count(IEnumerable<ReTrakSyncResponse> responses, Func<ReTrakSyncResponse, ReTrakSyncResponse.Items> getItems)

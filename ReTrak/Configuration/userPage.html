@@ -37,10 +37,10 @@
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label>
                             <input is="emby-checkbox" type="checkbox" id="chkUserSyncCollection" name="chkUserSyncCollection" />
-                            <span>Sync collection</span>
+                            <span>Sync collection (only adds)</span>
                         </label>
                         <div class="fieldDescription checkboxFieldDescription">
-                            When checked, movies and episodes are added to your ReTrak collection as they are added to your Emby libraries. This never removes anything.
+                            When checked, movies and episodes are added to your ReTrak collection by themselves: when they are added to your Emby libraries, and when a scheduled task on this server looks for missing ones. This never removes anything. Something you remove from your collection on ReTrak comes back the next time the task runs, if it is still in Emby. Uncheck this to opt out.
                         </div>
                     </div>
 
@@ -70,9 +70,12 @@
                 </form>
 
                 <div class="verticalSection" style="margin-top: 2em;">
-                    <h2 class="sectionTitle">Sync collection now</h2>
+                    <h2 class="sectionTitle">Match your collection to Emby once (adds and removes)</h2>
                     <p>
-                        Makes your ReTrak collection match your Emby libraries: adds what is missing, and removes what is not in Emby. You see the changes first, and nothing happens until you confirm. Items you marked as owned on disc or tape on ReTrak are never removed.
+                        Makes your ReTrak collection match your Emby libraries: adds what is missing, and <b>permanently removes what is not in Emby</b>, also if you added it to ReTrak yourself. Your watch history stays. This is the only way the plugin removes anything from your collection. It happens once, each time you do this, and never on a schedule.
+                    </p>
+                    <p>
+                        <b>Compare with ReTrak</b> shows the changes first. Nothing happens until you select <b>Sync now</b>. To keep something you own on disc or tape, open it on ReTrak and add a physical copy: items with one are never removed.
                     </p>
                     <button is="emby-button" type="button" id="btnCompareCollection" class="raised block"><span>Compare with ReTrak</span></button>
                     <div id="collectionSyncStatus" role="status" style="margin-top: 1em;"></div>

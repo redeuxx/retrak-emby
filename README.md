@@ -6,8 +6,8 @@ ReTrak for Emby is a plugin for Emby Server that automatically scrobbles media p
 
 - **Real-Time Scrobbles**: Automatically reports play, pause, resume, and stop events from any Emby client to ReTrak.
 - **Watched State Import**: Imports watched states and playback progress from ReTrak into Emby. ReTrak has no endpoint for bulk watched updates, so Emby reports plays through scrobbling only.
-- **Automatic Collection Updates**: Adds movies and episodes to your ReTrak collection as they are added to your Emby libraries. This never removes anything.
-- **Collection Sync on Demand**: Each user can make their ReTrak collection match their Emby libraries, which also removes what is not in Emby. See [Sync your collection](#5-sync-your-collection).
+- **Automatic Collection Updates**: Adds movies and episodes to your ReTrak collection as they are added to your Emby libraries, and through the **Add libraries to ReTrak collections** scheduled task. This never removes anything. Each user can opt in or out.
+- **Collection Sync on Demand**: Each user can make their ReTrak collection match their Emby libraries, which also removes what is not in Emby. This happens only when they confirm it, never on a schedule. See [Sync your collection](#5-sync-your-collection).
 
 ## Setup Guide
 
@@ -48,7 +48,18 @@ http://<your-emby-server>/web/index.html#!/configurationpage?name=retrakuser
 
 ### 5. Sync Your Collection
 
-On the same page, **Compare with ReTrak** shows what a sync would add and remove. Nothing changes until you select **Sync now**.
+There are two ways to sync your collection, both on the same page:
+
+| | Adds what is missing | Removes what is not in Emby | When |
+| --- | --- | --- | --- |
+| **Sync collection** checkbox | Yes | Never | When something is added to Emby, and when the **Add libraries to ReTrak collections** task runs |
+| **Compare with ReTrak**, then **Sync now** | Yes | Yes | Once, each time you confirm it |
+
+The checkbox is on for new users. Uncheck it to opt out. While it is on, something you remove from your collection on ReTrak comes back the next time the scheduled task runs, if it is still in Emby.
+
+The scheduled task has no schedule of its own: an administrator sets one, or starts it, under **Scheduled Tasks**.
+
+**Compare with ReTrak** shows what a sync would add and remove. Nothing changes until you select **Sync now**.
 
 - **Removing is permanent.** Items you added to ReTrak some other way are removed too if they are not in Emby. Their watch history stays.
 - **Physical copies are safe.** To keep a movie, season, or show you own on disc or tape, open it on ReTrak and add a physical copy. A copy of a season or show covers all its episodes.
